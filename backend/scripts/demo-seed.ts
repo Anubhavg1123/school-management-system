@@ -362,37 +362,41 @@ export async function runDemoSeed(options?: {
     });
     track('academicYear', pastYear.id, activeYear.id);
 
-    // 4. Classes 1-10 & Sections A/B
-    const classRecords: any[] = [];
+    // 4. Classes 1-10 & Sections A/B (batched parallel creation)
+    const classRecords: any[] = new Array(10);
     const sectionsByClassOrder = new Map<number, { A: any; B: any }>();
 
-    for (let std = 1; std <= 10; std += 1) {
-      const eduLevel = std <= 5 ? 'PRIMARY' : std <= 8 ? 'MIDDLE' : 'SECONDARY';
-      const cls = await prisma.class.create({
-        data: {
-          academicYearId: activeYear.id,
-          name: `DEMO Class ${std}`,
-          code: `DEMO-CLS-${std}`,
-          order: std,
-          educationLevel: eduLevel,
-          isActive: true,
-          capacity: 60,
-        },
-      });
-      track('class', cls.id);
-      classRecords.push(cls);
+    await Promise.all(
+      Array.from({ length: 10 }, (_, idx) => idx + 1).map(async (std) => {
+        const eduLevel = std <= 5 ? 'PRIMARY' : std <= 8 ? 'MIDDLE' : 'SECONDARY';
+        const cls = await prisma.class.create({
+          data: {
+            academicYearId: activeYear.id,
+            name: `DEMO Class ${std}`,
+            code: `DEMO-CLS-${std}`,
+            order: std,
+            educationLevel: eduLevel,
+            isActive: true,
+            capacity: 60,
+          },
+        });
+        track('class', cls.id);
+        classRecords[std - 1] = cls;
 
-      const secA = await prisma.section.create({
-        data: { classId: cls.id, name: 'Section A', capacity: 30, isActive: true },
-      });
-      const secB = await prisma.section.create({
-        data: { classId: cls.id, name: 'Section B', capacity: 30, isActive: true },
-      });
-      track('section', secA.id, secB.id);
-      sectionsByClassOrder.set(std, { A: secA, B: secB });
-    }
+        const [secA, secB] = await Promise.all([
+          prisma.section.create({
+            data: { classId: cls.id, name: 'Section A', capacity: 30, isActive: true },
+          }),
+          prisma.section.create({
+            data: { classId: cls.id, name: 'Section B', capacity: 30, isActive: true },
+          }),
+        ]);
+        track('section', secA.id, secB.id);
+        sectionsByClassOrder.set(std, { A: secA, B: secB });
+      })
+    );
 
-    // 5. Subjects & ClassSubjects & Faculty Assignments
+    // 5. Subjects & ClassSubjects & Faculty Assignments (batched parallel creation)
     const subjectDefs = [
       { code: 'DEMO-MATH', name: 'DEMO Mathematics', type: 'THEORY', credits: 4 },
       { code: 'DEMO-SCI', name: 'DEMO General Science', type: 'LAB', credits: 4 },
@@ -400,49 +404,55 @@ export async function runDemoSeed(options?: {
       { code: 'DEMO-SST', name: 'DEMO Social Studies', type: 'THEORY', credits: 3 },
       { code: 'DEMO-CS', name: 'DEMO Computer Applications', type: 'PRACTICAL', credits: 2 },
     ];
-    const subjects: any[] = [];
-    for (const sd of subjectDefs) {
-      const sub = await prisma.subject.create({ data: { ...sd, status: 'ACTIVE' } });
-      track('subject', sub.id);
-      subjects.push(sub);
-    }
-    const [mathSub, sciSub, engSub, sstSub, csSub] = subjects;
+    const subjects = await Promise.all(
+      subjectDefs.map(async (sd) => {
+        const sub = await prisma.subject.create({ data: { ...sd, status: 'ACTIVE' } });
+        track('subject', sub.id);
+        return sub;
+      })
+    );
+    const [mathSub, sciSub, engSub, sstSub] = subjects;
 
-    for (const cls of classRecords) {
-      for (const sub of subjects) {
-        const cs = await prisma.classSubject.create({
-          data: {
-            academicYearId: activeYear.id,
-            classId: cls.id,
-            subjectId: sub.id,
-            isCompulsory: true,
-          },
-        });
-        track('classSubject', cs.id);
-      }
+    const csPayloads = classRecords.flatMap((cls) =>
+      subjects.map((sub) => ({
+        academicYearId: activeYear.id,
+        classId: cls.id,
+        subjectId: sub.id,
+        isCompulsory: true,
+      }))
+    );
+    for (let i = 0; i < csPayloads.length; i += 20) {
+      const createdCs = await Promise.all(
+        csPayloads.slice(i, i + 20).map((data) => prisma.classSubject.create({ data }))
+      );
+      track('classSubject', ...createdCs.map((x) => x.id));
     }
 
     // Assign Faculty (Classes 1-5) and Coordinator (Classes 6-10) respecting section-level restriction
+    const fsaPayloads: any[] = [];
     for (let std = 1; std <= 10; std += 1) {
       const cls = classRecords[std - 1];
       const secs = sectionsByClassOrder.get(std)!;
       const assignedFaculty = std <= 5 ? facultyProfile : coordinatorProfile;
       for (const sec of [secs.A, secs.B]) {
         for (const sub of [mathSub, sciSub, engSub]) {
-          const fsa = await prisma.facultySubjectAssignment.create({
-            data: {
-              academicYearId: activeYear.id,
-              facultyId: assignedFaculty.id,
-              classId: cls.id,
-              sectionId: sec.id,
-              subjectId: sub.id,
-              assignedByUserId: officeUser.id,
-              status: 'ACTIVE',
-            },
+          fsaPayloads.push({
+            academicYearId: activeYear.id,
+            facultyId: assignedFaculty.id,
+            classId: cls.id,
+            sectionId: sec.id,
+            subjectId: sub.id,
+            assignedByUserId: officeUser.id,
+            status: 'ACTIVE',
           });
-          track('facultySubjectAssignment', fsa.id);
         }
       }
+    }
+    for (let i = 0; i < fsaPayloads.length; i += 20) {
+      const createdFsa = await Promise.all(
+        fsaPayloads.slice(i, i + 20).map((data) => prisma.facultySubjectAssignment.create({ data }))
+      );
+      track('facultySubjectAssignment', ...createdFsa.map((x) => x.id));
     }
 
     // Assign Class Coordinator strictly through the authorized administrative workflow (OFFICE_ADMIN actor)
@@ -489,187 +499,238 @@ export async function runDemoSeed(options?: {
       'Nikhil', 'Aditi', 'Varun', 'Shruti', 'Manav',
     ];
 
+    const studentSpecs: Array<{
+      std: number;
+      slot: number;
+      cls: any;
+      secs: { A: any; B: any };
+      idx: number;
+      studentNumber: number;
+      campusId: string;
+    }> = [];
+
     for (let std = 1; std <= 10; std += 1) {
       const cls = classRecords[std - 1];
       const secs = sectionsByClassOrder.get(std)!;
-      const numInClass = std >= 8 || std === 5 || std === 1 ? 3 : 2; // total = 4*3 + 6*2 = 24 -> make Class 10 have 3+1 = 25 cleanly
+      const numInClass = std >= 8 || std === 5 || std === 1 ? 3 : 2;
       const targetCount = std === 10 ? 4 : numInClass;
 
       for (let slot = 0; slot < targetCount; slot += 1) {
-        const idx = studentCounter - 1;
-        const isPrimaryDemoStudent = std === 10 && slot === 0;
-        const isWard2Student = std === 5 && slot === 0;
-        const isLeftDemoStudent = std === 9 && slot === 2;
-        const targetSection = slot % 2 === 0 ? secs.A : secs.B;
-
-        const campusId = String(campusSeq++).padStart(5, '0');
-        const admNo = `DEMO-ADM-2026-${String(studentCounter).padStart(4, '0')}`;
-        const enrollNo = `DEMO26${String(studentCounter).padStart(4, '0')}`;
-        const fname = isPrimaryDemoStudent
-          ? 'DEMO-2026 Aarav'
-          : isWard2Student
-          ? 'DEMO-2026 Diya'
-          : `DEMO-2026 ${sampleFirstNames[idx % sampleFirstNames.length]}`;
-        const lname = isLeftDemoStudent ? 'Alumni-Left' : `Student${String(studentCounter).padStart(2, '0')}`;
-
-        let stuUserId: string;
-        if (isPrimaryDemoStudent) {
-          stuUserId = studentLoginUser.id;
-        } else {
-          const stuUser = await prisma.user.create({
-            data: {
-              email: `demo.stu${String(studentCounter).padStart(2, '0')}@schoolacademy.test`,
-              username: `demo_stu_${studentCounter}_2026`,
-              passwordHash: sharedFillerHash,
-              firstName: fname,
-              lastName: lname,
-              whatsAppNumber: `+91-900001${String(studentCounter).padStart(4, '0')}`,
-              userCategory: 'STUDENT',
-              status: isLeftDemoStudent ? 'INACTIVE' : 'ACTIVE',
-              activeRole: 'STUDENT',
-            },
-          });
-          track('user', stuUser.id);
-          const sur = await prisma.userRole.create({
-            data: { userId: stuUser.id, roleId: studentRoleId, isPrimary: true },
-          });
-          track('userRole', sur.id);
-          stuUserId = stuUser.id;
-        }
-
-        const stuStatus = isLeftDemoStudent ? 'LEFT_INSTITUTION' : 'ACTIVE';
-        const stu = await prisma.student.create({
-          data: {
-            userId: stuUserId,
-            campusId,
-            admissionNumber: admNo,
-            enrollmentNumber: enrollNo,
-            rollNumber: `R-${std}${targetSection.name.slice(-1)}-${slot + 1}`,
-            academicYearId: activeYear.id,
-            sectionId: targetSection.id,
-            gender: idx % 2 === 0 ? 'MALE' : 'FEMALE',
-            bloodGroup: ['O+', 'A+', 'B+', 'AB+'][idx % 4],
-            emergencyContact: '+91-9000001008',
-            previousSchool: 'DEMO Primary Feeder School',
-            status: stuStatus,
-          },
+        studentSpecs.push({
+          std,
+          slot,
+          cls,
+          secs,
+          idx: studentCounter - 1,
+          studentNumber: studentCounter,
+          campusId: String(campusSeq++).padStart(5, '0'),
         });
-        track('student', stu.id);
-
-        // Enrollment history
-        if (isPrimaryDemoStudent) {
-          const prevClass = classRecords[8];
-          const pastEnroll = await prisma.studentAcademicEnrollment.create({
-            data: {
-              studentId: stu.id,
-              academicYearId: pastYear.id,
-              classId: prevClass.id,
-              sectionId: sectionsByClassOrder.get(9)!.A.id,
-              enrollmentNumber: `DEMO250001`,
-              status: 'PROMOTED',
-              remarks: 'DEMO-2026 sample promoted student from 2025-26 to Class 10-A',
-            },
-          });
-          track('studentAcademicEnrollment', pastEnroll.id);
-          const promoLog = await prisma.studentTransferLog.create({
-            data: {
-              studentId: stu.id,
-              fromAcademicYearId: pastYear.id,
-              toAcademicYearId: activeYear.id,
-              fromClassId: prevClass.id,
-              toClassId: cls.id,
-              fromSectionId: sectionsByClassOrder.get(9)!.A.id,
-              toSectionId: targetSection.id,
-              fromStatus: 'ACTIVE',
-              toStatus: 'ACTIVE',
-              transferType: 'PROMOTION',
-              reason: 'DEMO-2026 annual promotion example',
-              transferredByUserId: officeUser.id,
-            },
-          });
-          track('studentTransferLog', promoLog.id);
-        }
-
-        if (std === 4 && slot === 0) {
-          const secTransfer = await prisma.studentTransferLog.create({
-            data: {
-              studentId: stu.id,
-              fromAcademicYearId: activeYear.id,
-              toAcademicYearId: activeYear.id,
-              fromClassId: cls.id,
-              toClassId: cls.id,
-              fromSectionId: secs.B.id,
-              toSectionId: secs.A.id,
-              fromStatus: 'ACTIVE',
-              toStatus: 'ACTIVE',
-              transferType: 'SECTION_TRANSFER',
-              reason: 'DEMO-2026 section balancing transfer example',
-              transferredByUserId: officeUser.id,
-            },
-          });
-          track('studentTransferLog', secTransfer.id);
-        }
-
-        if (isLeftDemoStudent) {
-          const leftLog = await prisma.studentTransferLog.create({
-            data: {
-              studentId: stu.id,
-              fromAcademicYearId: activeYear.id,
-              fromClassId: cls.id,
-              fromSectionId: targetSection.id,
-              fromStatus: 'ACTIVE',
-              toStatus: 'LEFT_INSTITUTION',
-              transferType: 'STATUS_CHANGE',
-              reason: 'DEMO-2026 relocation TC issued sample',
-              transferredByUserId: officeUser.id,
-            },
-          });
-          track('studentTransferLog', leftLog.id);
-        }
-
-        const curEnroll = await prisma.studentAcademicEnrollment.create({
-          data: {
-            studentId: stu.id,
-            academicYearId: activeYear.id,
-            classId: cls.id,
-            sectionId: targetSection.id,
-            enrollmentNumber: enrollNo,
-            status: stuStatus,
-            remarks: `DEMO-2026 enrollment in DEMO Class ${std}`,
-          },
-        });
-        track('studentAcademicEnrollment', curEnroll.id);
-
-        const guardianRec = await prisma.guardian.create({
-          data: {
-            studentId: stu.id,
-            fullName: isPrimaryDemoStudent || isWard2Student ? 'DEMO-2026 Meera Guardian' : `DEMO-2026 Parent of Student ${studentCounter}`,
-            relationship: 'MOTHER',
-            phone: isPrimaryDemoStudent || isWard2Student ? '+91-9000001008' : `+91-900002${String(studentCounter).padStart(4, '0')}`,
-            email: isPrimaryDemoStudent || isWard2Student ? guardianLoginUser.email : `demo.parent${studentCounter}@schoolacademy.test`,
-            occupation: 'DEMO Sample Occupation',
-            address: '100 DEMO Campus Road, School Academy',
-            isPrimary: true,
-          },
-        });
-        track('guardian', guardianRec.id);
-
-        if (isPrimaryDemoStudent || isWard2Student) {
-          const rel = await prisma.guardianStudentRelationship.create({
-            data: {
-              guardianUserId: guardianLoginUser.id,
-              studentId: stu.id,
-              relationship: 'MOTHER',
-              isPrimary: true,
-              status: 'ACTIVE',
-            },
-          });
-          track('guardianStudentRelationship', rel.id);
-        }
-
-        studentsCreated.push({ student: stu, std, section: targetSection, cls });
         studentCounter += 1;
       }
+    }
+
+    const createOneStudentBundle = async (spec: (typeof studentSpecs)[number]) => {
+      const { std, slot, cls, secs, idx, studentNumber, campusId } = spec;
+      const isPrimaryDemoStudent = std === 10 && slot === 0;
+      const isWard2Student = std === 5 && slot === 0;
+      const isLeftDemoStudent = std === 9 && slot === 2;
+      const targetSection = slot % 2 === 0 ? secs.A : secs.B;
+
+      const admNo = `DEMO-ADM-2026-${String(studentNumber).padStart(4, '0')}`;
+      const enrollNo = `DEMO26${String(studentNumber).padStart(4, '0')}`;
+      const fname = isPrimaryDemoStudent
+        ? 'DEMO-2026 Aarav'
+        : isWard2Student
+        ? 'DEMO-2026 Diya'
+        : `DEMO-2026 ${sampleFirstNames[idx % sampleFirstNames.length]}`;
+      const lname = isLeftDemoStudent ? 'Alumni-Left' : `Student${String(studentNumber).padStart(2, '0')}`;
+
+      let stuUserId: string;
+      if (isPrimaryDemoStudent) {
+        stuUserId = studentLoginUser.id;
+      } else {
+        const stuUser = await prisma.user.create({
+          data: {
+            email: `demo.stu${String(studentNumber).padStart(2, '0')}@schoolacademy.test`,
+            username: `demo_stu_${studentNumber}_2026`,
+            passwordHash: sharedFillerHash,
+            firstName: fname,
+            lastName: lname,
+            whatsAppNumber: `+91-900001${String(studentNumber).padStart(4, '0')}`,
+            userCategory: 'STUDENT',
+            status: isLeftDemoStudent ? 'INACTIVE' : 'ACTIVE',
+            activeRole: 'STUDENT',
+          },
+        });
+        track('user', stuUser.id);
+        const sur = await prisma.userRole.create({
+          data: { userId: stuUser.id, roleId: studentRoleId, isPrimary: true },
+        });
+        track('userRole', sur.id);
+        stuUserId = stuUser.id;
+      }
+
+      const stuStatus = isLeftDemoStudent ? 'LEFT_INSTITUTION' : 'ACTIVE';
+      const stu = await prisma.student.create({
+        data: {
+          userId: stuUserId,
+          campusId,
+          admissionNumber: admNo,
+          enrollmentNumber: enrollNo,
+          rollNumber: `R-${std}${targetSection.name.slice(-1)}-${slot + 1}`,
+          academicYearId: activeYear.id,
+          sectionId: targetSection.id,
+          gender: idx % 2 === 0 ? 'MALE' : 'FEMALE',
+          bloodGroup: ['O+', 'A+', 'B+', 'AB+'][idx % 4],
+          emergencyContact: '+91-9000001008',
+          previousSchool: 'DEMO Primary Feeder School',
+          status: stuStatus,
+        },
+      });
+      track('student', stu.id);
+
+      const childPromises: Array<Promise<void>> = [
+        prisma.studentAcademicEnrollment
+          .create({
+            data: {
+              studentId: stu.id,
+              academicYearId: activeYear.id,
+              classId: cls.id,
+              sectionId: targetSection.id,
+              enrollmentNumber: enrollNo,
+              status: stuStatus,
+              remarks: `DEMO-2026 enrollment in DEMO Class ${std}`,
+            },
+          })
+          .then((r) => track('studentAcademicEnrollment', r.id)),
+        prisma.guardian
+          .create({
+            data: {
+              studentId: stu.id,
+              fullName:
+                isPrimaryDemoStudent || isWard2Student
+                  ? 'DEMO-2026 Meera Guardian'
+                  : `DEMO-2026 Parent of Student ${studentNumber}`,
+              relationship: 'MOTHER',
+              phone:
+                isPrimaryDemoStudent || isWard2Student
+                  ? '+91-9000001008'
+                  : `+91-900002${String(studentNumber).padStart(4, '0')}`,
+              email:
+                isPrimaryDemoStudent || isWard2Student
+                  ? guardianLoginUser.email
+                  : `demo.parent${studentNumber}@schoolacademy.test`,
+              occupation: 'DEMO Sample Occupation',
+              address: '100 DEMO Campus Road, School Academy',
+              isPrimary: true,
+            },
+          })
+          .then((r) => track('guardian', r.id)),
+      ];
+
+      if (isPrimaryDemoStudent) {
+        const prevClass = classRecords[8];
+        childPromises.push(
+          prisma.studentAcademicEnrollment
+            .create({
+              data: {
+                studentId: stu.id,
+                academicYearId: pastYear.id,
+                classId: prevClass.id,
+                sectionId: sectionsByClassOrder.get(9)!.A.id,
+                enrollmentNumber: `DEMO250001`,
+                status: 'PROMOTED',
+                remarks: 'DEMO-2026 sample promoted student from 2025-26 to Class 10-A',
+              },
+            })
+            .then((r) => track('studentAcademicEnrollment', r.id)),
+          prisma.studentTransferLog
+            .create({
+              data: {
+                studentId: stu.id,
+                fromAcademicYearId: pastYear.id,
+                toAcademicYearId: activeYear.id,
+                fromClassId: prevClass.id,
+                toClassId: cls.id,
+                fromSectionId: sectionsByClassOrder.get(9)!.A.id,
+                toSectionId: targetSection.id,
+                fromStatus: 'ACTIVE',
+                toStatus: 'ACTIVE',
+                transferType: 'PROMOTION',
+                reason: 'DEMO-2026 annual promotion example',
+                transferredByUserId: officeUser.id,
+              },
+            })
+            .then((r) => track('studentTransferLog', r.id))
+        );
+      }
+
+      if (std === 4 && slot === 0) {
+        childPromises.push(
+          prisma.studentTransferLog
+            .create({
+              data: {
+                studentId: stu.id,
+                fromAcademicYearId: activeYear.id,
+                toAcademicYearId: activeYear.id,
+                fromClassId: cls.id,
+                toClassId: cls.id,
+                fromSectionId: secs.B.id,
+                toSectionId: secs.A.id,
+                fromStatus: 'ACTIVE',
+                toStatus: 'ACTIVE',
+                transferType: 'SECTION_TRANSFER',
+                reason: 'DEMO-2026 section balancing transfer example',
+                transferredByUserId: officeUser.id,
+              },
+            })
+            .then((r) => track('studentTransferLog', r.id))
+        );
+      }
+
+      if (isLeftDemoStudent) {
+        childPromises.push(
+          prisma.studentTransferLog
+            .create({
+              data: {
+                studentId: stu.id,
+                fromAcademicYearId: activeYear.id,
+                fromClassId: cls.id,
+                fromSectionId: targetSection.id,
+                fromStatus: 'ACTIVE',
+                toStatus: 'LEFT_INSTITUTION',
+                transferType: 'STATUS_CHANGE',
+                reason: 'DEMO-2026 relocation TC issued sample',
+                transferredByUserId: officeUser.id,
+              },
+            })
+            .then((r) => track('studentTransferLog', r.id))
+        );
+      }
+
+      if (isPrimaryDemoStudent || isWard2Student) {
+        childPromises.push(
+          prisma.guardianStudentRelationship
+            .create({
+              data: {
+                guardianUserId: guardianLoginUser.id,
+                studentId: stu.id,
+                relationship: 'MOTHER',
+                isPrimary: true,
+                status: 'ACTIVE',
+              },
+            })
+            .then((r) => track('guardianStudentRelationship', r.id))
+        );
+      }
+
+      await Promise.all(childPromises);
+      return { student: stu, std, section: targetSection, cls };
+    };
+
+    for (let i = 0; i < studentSpecs.length; i += 8) {
+      const createdChunk = await Promise.all(studentSpecs.slice(i, i + 8).map(createOneStudentBundle));
+      studentsCreated.push(...createdChunk);
     }
 
     const demoStudentRec = studentsCreated[studentsCreated.findIndex((s) => s.student.userId === studentLoginUser.id)].student;
@@ -707,99 +768,107 @@ export async function runDemoSeed(options?: {
       { sortOrder: 5, name: 'DEMO Language Period (40m)', slotType: 'TEACHING', startTime: '10:25', endTime: '11:05', isBreak: false },
       { sortOrder: 6, name: 'DEMO Activity Period (45m)', slotType: 'ACTIVITY', startTime: '11:05', endTime: '11:50', isBreak: false },
     ];
-    const mondaySlots: any[] = [];
-    for (const sd of slotDefs) {
-      const tsRec = await prisma.timeSlot.create({
-        data: { academicYearId: activeYear.id, dayOfWeek: 'MONDAY', isActive: true, ...sd },
-      });
-      track('timeSlot', tsRec.id);
-      mondaySlots.push(tsRec);
-    }
-
-    const teachingSlot1 = mondaySlots[1];
-    const teachingSlot2 = mondaySlots[2];
-    const teachingSlot3 = mondaySlots[4];
-    const teachingSlotActivity = mondaySlots[5];
     const weekdays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-    const timetableEntries: any[] = [];
-
+    const slotsByDay = new Map<string, any[]>();
     for (const day of weekdays) {
-      // Class 10-A -> Coordinator (Math in room101, Sci in roomLab, CS in roomLab)
-      const e10m = await prisma.timetableEntry.create({
-        data: {
-          academicYearId: activeYear.id,
-          classId: classRecords[9].id,
-          sectionId: coordSection10A.id,
-          subjectId: mathSub.id,
-          facultyId: coordinatorProfile.id,
-          roomId: room101.id,
-          timeSlotId: teachingSlot1.id,
-          dayOfWeek: day,
-          status: 'ACTIVE',
-          createdByUserId: officeUser.id,
-        },
-      });
-      const e10s = await prisma.timetableEntry.create({
-        data: {
-          academicYearId: activeYear.id,
-          classId: classRecords[9].id,
-          sectionId: coordSection10A.id,
-          subjectId: sciSub.id,
-          facultyId: coordinatorProfile.id,
-          roomId: roomLab.id,
-          timeSlotId: teachingSlot2.id,
-          dayOfWeek: day,
-          status: 'ACTIVE',
-          createdByUserId: officeUser.id,
-        },
-      });
-      // Class 5-A -> Faculty (Math in room102 during slot2, Eng in room102 during slot3) — non-overlapping!
-      const e5m = await prisma.timetableEntry.create({
-        data: {
-          academicYearId: activeYear.id,
-          classId: classRecords[4].id,
-          sectionId: coordSection5A.id,
-          subjectId: mathSub.id,
-          facultyId: facultyProfile.id,
-          roomId: room102.id,
-          timeSlotId: teachingSlot2.id,
-          dayOfWeek: day,
-          status: 'ACTIVE',
-          createdByUserId: officeUser.id,
-        },
-      });
-      const e5e = await prisma.timetableEntry.create({
-        data: {
-          academicYearId: activeYear.id,
-          classId: classRecords[4].id,
-          sectionId: coordSection5A.id,
-          subjectId: engSub.id,
-          facultyId: facultyProfile.id,
-          roomId: room102.id,
-          timeSlotId: teachingSlot3.id,
-          dayOfWeek: day,
-          status: 'ACTIVE',
-          createdByUserId: officeUser.id,
-        },
-      });
-      // Class 1-A -> Faculty (SST in room101 during slotActivity)
-      const e1a = await prisma.timetableEntry.create({
-        data: {
-          academicYearId: activeYear.id,
-          classId: classRecords[0].id,
-          sectionId: sectionsByClassOrder.get(1)!.A.id,
-          subjectId: sstSub.id,
-          facultyId: facultyProfile.id,
-          roomId: room101.id,
-          timeSlotId: teachingSlotActivity.id,
-          dayOfWeek: day,
-          status: 'ACTIVE',
-          createdByUserId: officeUser.id,
-        },
-      });
-      track('timetableEntry', e10m.id, e10s.id, e5m.id, e5e.id, e1a.id);
-      timetableEntries.push(e10m, e10s, e5m, e5e, e1a);
+      const daySlots = await Promise.all(
+        slotDefs.map(async (sd) => {
+          const tsRec = await prisma.timeSlot.create({
+            data: { academicYearId: activeYear.id, dayOfWeek: day, isActive: true, ...sd },
+          });
+          track('timeSlot', tsRec.id);
+          return tsRec;
+        })
+      );
+      slotsByDay.set(day, daySlots);
     }
+
+    const timetableEntries: any[] = [];
+    for (const day of weekdays) {
+      const daySlots = slotsByDay.get(day)!;
+      const slot1 = daySlots[1];
+      const slot2 = daySlots[2];
+      const slot3 = daySlots[4];
+      const slotActivity = daySlots[5];
+
+      const createdEntries = await Promise.all([
+        prisma.timetableEntry.create({
+          data: {
+            academicYearId: activeYear.id,
+            classId: classRecords[9].id,
+            sectionId: coordSection10A.id,
+            subjectId: mathSub.id,
+            facultyId: coordinatorProfile.id,
+            roomId: room101.id,
+            timeSlotId: slot1.id,
+            dayOfWeek: day,
+            status: 'ACTIVE',
+            createdByUserId: officeUser.id,
+          },
+        }),
+        prisma.timetableEntry.create({
+          data: {
+            academicYearId: activeYear.id,
+            classId: classRecords[9].id,
+            sectionId: coordSection10A.id,
+            subjectId: sciSub.id,
+            facultyId: coordinatorProfile.id,
+            roomId: roomLab.id,
+            timeSlotId: slot2.id,
+            dayOfWeek: day,
+            status: 'ACTIVE',
+            createdByUserId: officeUser.id,
+          },
+        }),
+        prisma.timetableEntry.create({
+          data: {
+            academicYearId: activeYear.id,
+            classId: classRecords[4].id,
+            sectionId: coordSection5A.id,
+            subjectId: mathSub.id,
+            facultyId: facultyProfile.id,
+            roomId: room102.id,
+            timeSlotId: slot2.id,
+            dayOfWeek: day,
+            status: 'ACTIVE',
+            createdByUserId: officeUser.id,
+          },
+        }),
+        prisma.timetableEntry.create({
+          data: {
+            academicYearId: activeYear.id,
+            classId: classRecords[4].id,
+            sectionId: coordSection5A.id,
+            subjectId: engSub.id,
+            facultyId: facultyProfile.id,
+            roomId: room102.id,
+            timeSlotId: slot3.id,
+            dayOfWeek: day,
+            status: 'ACTIVE',
+            createdByUserId: officeUser.id,
+          },
+        }),
+        prisma.timetableEntry.create({
+          data: {
+            academicYearId: activeYear.id,
+            classId: classRecords[0].id,
+            sectionId: sectionsByClassOrder.get(1)!.A.id,
+            subjectId: sstSub.id,
+            facultyId: facultyProfile.id,
+            roomId: room101.id,
+            timeSlotId: slotActivity.id,
+            dayOfWeek: day,
+            status: 'ACTIVE',
+            createdByUserId: officeUser.id,
+          },
+        }),
+      ]);
+      track('timetableEntry', ...createdEntries.map((e) => e.id));
+      timetableEntries.push(...createdEntries);
+    }
+
+    const teachingSlot1 = slotsByDay.get('MONDAY')![1];
+    const teachingSlot3 = slotsByDay.get('MONDAY')![4];
 
     // Verify overlap collision protection via real AcademicService.checkTimetableConflicts
     const overlapCheck = await AcademicService.checkTimetableConflicts({
@@ -1458,6 +1527,14 @@ export async function runDemoSeed(options?: {
     }
 
     return { manifest, credentials, manifestPath, databaseName, studentCount: studentsCreated.length };
+  } catch (err) {
+    // Save partial manifest so cleanup removes every partially created demo document cleanly
+    const hasAny = Object.values(manifest.collections).some((arr) => arr.length > 0);
+    if (hasAny) {
+      fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+      fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+    }
+    throw err;
   } finally {
     process.env.DATABASE_URL = previousDbUrl;
     await prisma.$disconnect();
