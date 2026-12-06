@@ -95,6 +95,7 @@ describe('Phase 16 — Advanced Smart School Operations, Real-Time Services, AI 
     const stdRecord = await prisma.student.create({
       data: {
         userId: stdUser.id,
+        campusId: `4${Date.now().toString().slice(-4)}`,
         admissionNumber: `ADM-SMART-${Date.now()}`,
         status: 'ACTIVE',
       },
@@ -422,23 +423,20 @@ describe('Phase 16 — Advanced Smart School Operations, Real-Time Services, AI 
   });
 
   // ----------------------------------------------------
-  // TEST 22: Feature Flags & Configuration Versioning
+  // TEST 22: Removed Engineering Feature Flags Route Verification
   // ----------------------------------------------------
-  it('22. should toggle feature flag and record configuration change history audit', async () => {
+  it('22. should reject removed /api/features endpoints cleanly with 404', async () => {
     const patchRes = await request(app)
       .patch('/api/features/AI_INSIGHTS')
       .set('Authorization', `Bearer ${superAdminToken}`)
-      .send({ isEnabled: true, reason: 'Enabled for Phase 16 testing' });
+      .send({ isEnabled: true, reason: 'Removed feature flags verification' });
 
-    expect(patchRes.status).toBe(200);
-    expect(patchRes.body.data.isEnabled).toBe(true);
+    expect(patchRes.status).toBe(404);
 
     const historyRes = await request(app)
       .get('/api/features/config-history')
       .set('Authorization', `Bearer ${superAdminToken}`);
 
-    expect(historyRes.status).toBe(200);
-    expect(historyRes.body.data.history.length).toBeGreaterThan(0);
-    expect(historyRes.body.data.history[0].configKey).toBe('FEATURE_FLAG:AI_INSIGHTS');
+    expect(historyRes.status).toBe(404);
   });
 });

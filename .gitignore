@@ -1,6 +1,7 @@
 # Dependency directories
 node_modules/
 */node_modules/
+**/node_modules/
 
 # Production build outputs
 dist/
@@ -14,10 +15,18 @@ build/
 *.db-wal
 *.db-shm
 *.db.sha256
+*.sqlite
+*.sqlite*
 backend/prisma/*.db
 backend/prisma/*.db-journal
+backend/prisma/migrations/
 backend/backups/
 */backups/
+**/backups/
+
+# Deployment platform metadata
+.vercel
+**/.vercel
 
 # Environment configurations and secrets
 .env
@@ -25,6 +34,7 @@ backend/backups/
 !.env.example
 *.env
 *.local
+*.tsbuildinfo
 
 # Logs and runtime traces
 npm-debug.log*
@@ -50,3 +60,4 @@ Thumbs.db
 */.vite/
 coverage/
 */coverage/
+

@@ -12,7 +12,6 @@ const createNoticeSchema = z.object({
   publishDate: z.string().optional(),
   expiryDate: z.string().optional(),
   targetAudience: z.string().min(1, 'Target audience required'),
-  departmentId: z.string().optional(),
   classId: z.string().optional(),
   sectionId: z.string().optional(),
   targetUserId: z.string().optional(),
@@ -30,11 +29,10 @@ export class NoticeController {
 
   static async estimateRecipientCount(req: AuthRequest, res: Response) {
     const targetAudience = typeof req.query.targetAudience === 'string' ? req.query.targetAudience : 'ALL';
-    const departmentId = typeof req.query.departmentId === 'string' ? req.query.departmentId : undefined;
     const classId = typeof req.query.classId === 'string' ? req.query.classId : undefined;
     const sectionId = typeof req.query.sectionId === 'string' ? req.query.sectionId : undefined;
 
-    const estimate = await NoticeService.estimateRecipientCount(targetAudience, departmentId, classId, sectionId);
+    const estimate = await NoticeService.estimateRecipientCount(targetAudience, classId, sectionId);
     return sendSuccess(res, estimate, 200);
   }
 

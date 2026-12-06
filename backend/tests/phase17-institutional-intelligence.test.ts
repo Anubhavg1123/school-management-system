@@ -43,24 +43,24 @@ describe('Phase 17 — Institutional Intelligence, Advanced Workflows, Complianc
     adminUserId = superAdmin.id;
     adminToken = generateAccessToken({ userId: superAdmin.id, activeRole: 'SUPER_ADMIN' });
 
-    // 2. Resolve or create department & faculty
-    let dept = await prisma.department.findFirst();
-    if (!dept) {
-      dept = await prisma.department.create({
-        data: { name: 'Science Department', code: `SCI-${Date.now()}` },
-      });
+    // 2. Resolve or create Faculty user & profile
+    let facultyRole = await prisma.role.findUnique({ where: { name: 'FACULTY' } });
+    if (!facultyRole) {
+      facultyRole = await prisma.role.create({ data: { name: 'FACULTY', displayName: 'Faculty / Teacher' } });
     }
-
     const facultyUser = await prisma.user.create({
       data: {
         email: `faculty.p17.${Date.now()}@school.edu`,
         passwordHash: '$2b$10$e8N/O8q7S1W4b1q2z3x4uOa1b2c3d4e5f6g7h8i9j0k1l2m3n4o5',
-        firstName: 'Elena',
-        lastName: 'Rostova',
-        userCategory: 'FACULTY',
+        firstName: 'Meera',
+        lastName: 'Desai',
+        userCategory: 'TEACHING_STAFF',
         status: 'ACTIVE',
         activeRole: 'FACULTY',
       },
+    });
+    await prisma.userRole.create({
+      data: { userId: facultyUser.id, roleId: facultyRole.id, isPrimary: true },
     });
     facultyUserId = facultyUser.id;
     facultyToken = generateAccessToken({ userId: facultyUser.id, activeRole: 'FACULTY' });
@@ -69,8 +69,7 @@ describe('Phase 17 — Institutional Intelligence, Advanced Workflows, Complianc
       data: {
         userId: facultyUser.id,
         employeeCode: `FAC-17-${Date.now()}`,
-        departmentId: dept.id,
-        designation: 'PROFESSOR',
+        designation: 'TEACHER',
         status: 'ACTIVE',
       },
     });
@@ -93,6 +92,7 @@ describe('Phase 17 — Institutional Intelligence, Advanced Workflows, Complianc
     const studentRecord = await prisma.student.create({
       data: {
         userId: studentUser.id,
+        campusId: `5${Date.now().toString().slice(-4)}`,
         admissionNumber: `ADM-17-${Date.now()}`,
         status: 'ACTIVE',
       },
@@ -322,7 +322,6 @@ describe('Phase 17 — Institutional Intelligence, Advanced Workflows, Complianc
       .send({
         documentsVerified: true,
         roleAssigned: true,
-        departmentAssigned: true,
         reportingManagerAssigned: true,
         emergencyContactRecorded: true,
       });

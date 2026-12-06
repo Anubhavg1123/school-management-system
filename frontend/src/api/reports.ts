@@ -5,7 +5,6 @@ export const reportsApi = {
     status?: string;
     classId?: string;
     sectionId?: string;
-    departmentId?: string;
     academicYearId?: string;
     format?: string;
   }) => {
@@ -15,17 +14,12 @@ export const reportsApi = {
 
   downloadRosterCsvUrl: (params?: Record<string, string>) => {
     const query = new URLSearchParams({ ...params, format: 'csv' }).toString();
-    const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+    const baseURL = import.meta.env.VITE_API_URL || '/api';
     return `${baseURL}/reports/students/roster?${query}`;
   },
 
   getClassWiseReport: async (academicYearId?: string) => {
     const res = await apiClient.get('/reports/classes', { params: { academicYearId } });
-    return res.data;
-  },
-
-  getDepartmentWiseReport: async () => {
-    const res = await apiClient.get('/reports/departments');
     return res.data;
   },
 
@@ -97,7 +91,7 @@ export const reportsApi = {
 
   downloadReportCsvUrl: (reportType: string, params?: Record<string, string>) => {
     const query = new URLSearchParams({ ...params, format: 'csv' }).toString();
-    const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+    const baseURL = import.meta.env.VITE_API_URL || '/api';
     return `${baseURL}/reports/${reportType}?${query}`;
   },
 };

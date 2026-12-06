@@ -2,6 +2,12 @@ import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
 import { AuditService } from './audit.service';
 import { hashPassword } from '../utils/password';
+import crypto from 'crypto';
+import {
+  generateNextCampusId,
+  generateNextEnrollmentNumber,
+} from '../utils/id-generator';
+import { calculateAttendanceSummary } from '../utils/attendance-math';
 import {
   StudentStatusEnum,
   StudentTransferTypeEnum,
@@ -12,285 +18,94 @@ import {
   SubstituteStatusEnum,
 } from '../types';
 
+function validateSchoolClassStandard(name: string, order?: number, educationLevel?: string) {
+  const trimmed = (name || '').trim();
+  const forbiddenCollegeRegex = /\b(b\.?tech|m\.?tech|b\.?sc|m\.?sc|b\.?com|m\.?com|bba|mba|bca|mca|diploma|degree|semester|engineering|branch|class\s*1[12]|grade\s*1[12]|11th|12th|\+1|\+2|pu[c]?\s*[12])\b/i;
+  if (forbiddenCollegeRegex.test(trimmed)) {
+    throw new AppError(
+      `Invalid class '${trimmed}'. Only School Classes 1 to 10 are supported. Classes 11/12 and college/degree courses are prohibited.`,
+      400,
+      'INVALID_SCHOOL_STANDARD'
+    );
+  }
+  const numMatch = trimmed.match(/\b(\d{1,2})\b/);
+  const resolvedOrder = order ?? (numMatch ? parseInt(numMatch[1], 10) : 1);
+  if (resolvedOrder < 1 || resolvedOrder > 10) {
+    throw new AppError(
+      `Class level '${resolvedOrder}' is out of supported range. Only Classes 1 through 10 are permitted.`,
+      400,
+      'INVALID_SCHOOL_STANDARD'
+    );
+  }
+  if (educationLevel && !['PRIMARY', 'MIDDLE', 'SECONDARY'].includes(educationLevel)) {
+    throw new AppError(
+      `Invalid education level '${educationLevel}'. Only PRIMARY (1-5), MIDDLE (6-8), and SECONDARY (9-10) are supported.`,
+      400,
+      'INVALID_EDUCATION_LEVEL'
+    );
+  }
+  return resolvedOrder;
+}
+
+function timeOverlap(s1: string, e1: string, s2: string, e2: string): boolean {
+  return s1 < e2 && s2 < e1;
+}
+
 export class AcademicService {
   // ----------------------------------------------------
-  // 1. DEPARTMENTS & HOD MANAGEMENT
+  // 1. SCHOOL TIMINGS & WORKING DAYS CONFIGURATION
   // ----------------------------------------------------
-  static async getDepartments() {
-    return prisma.department.findMany({
-      include: {
-        hod: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-          },
-        },
-        _count: {
-          select: {
-            facultyMembers: true,
-            classes: true,
-            students: true,
-            subjects: true,
-          },
-        },
-      },
-      orderBy: { name: 'asc' },
-    });
-  }
-
-  static async getDepartmentById(id: string) {
-    const dept = await prisma.department.findUnique({
-      where: { id },
-      include: {
-        hod: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-            whatsAppNumber: true,
-          },
-        },
-        facultyMembers: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                email: true,
-                phone: true,
-                status: true,
-              },
-            },
-          },
-        },
-        classes: {
-          include: {
-            sections: true,
-            academicYear: true,
-          },
-        },
-        subjects: true,
-        hodHistory: {
-          include: {
-            hod: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                email: true,
-              },
-            },
-            assignedBy: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-              },
-            },
-          },
-          orderBy: { startDate: 'desc' },
-        },
-        _count: {
-          select: {
-            students: true,
-            facultyMembers: true,
-            classes: true,
-            subjects: true,
-          },
-        },
-      },
-    });
-
-    if (!dept) {
-      throw new AppError('Department not found.', 404, 'DEPT_NOT_FOUND');
+  static async getSchoolTimings() {
+    let settings = await prisma.institutionSettings.findFirst();
+    if (!settings) {
+      settings = await prisma.institutionSettings.create({ data: {} });
     }
-
-    return dept;
+    return {
+      schoolStartTime: settings.schoolStartTime || '08:00',
+      schoolEndTime: settings.schoolEndTime || '14:00',
+      workingDays: (settings.workingDays || 'MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY')
+        .split(',')
+        .map((d) => d.trim())
+        .filter(Boolean),
+    };
   }
 
-  static async createDepartment(
-    data: { code: string; name: string; description?: string; hodUserId?: string },
+  static async updateSchoolTimings(
+    data: { schoolStartTime: string; schoolEndTime: string; workingDays: string[] },
     actorId: string,
     ipAddress?: string
   ) {
-    const existing = await prisma.department.findUnique({ where: { code: data.code.toUpperCase() } });
-    if (existing) {
-      throw new AppError(`Department with code '${data.code}' already exists.`, 409, 'DEPT_CODE_EXISTS');
+    if (data.schoolStartTime >= data.schoolEndTime) {
+      throw new AppError('School Start Time must be earlier than School End Time.', 400, 'INVALID_SCHOOL_HOURS');
     }
-
-    const dept = await prisma.$transaction(async (tx) => {
-      const d = await tx.department.create({
-        data: {
-          code: data.code.toUpperCase(),
-          name: data.name,
-          description: data.description || null,
-          hodUserId: data.hodUserId || null,
-        },
-      });
-
-      if (data.hodUserId) {
-        await tx.departmentHodHistory.create({
-          data: {
-            departmentId: d.id,
-            hodUserId: data.hodUserId,
-            assignedByUserId: actorId,
-            status: 'ACTIVE',
-            reason: 'Initial HOD assignment during department establishment.',
-          },
-        });
-      }
-
-      return d;
-    });
-
-    await AuditService.log({
-      userId: actorId,
-      action: 'DEPARTMENT_CREATED',
-      entityType: 'Department',
-      entityId: dept.id,
-      afterState: dept,
-      ipAddress,
-    });
-
-    return dept;
-  }
-
-  static async updateDepartment(
-    id: string,
-    data: { name?: string; description?: string; status?: string },
-    actorId: string,
-    ipAddress?: string
-  ) {
-    const existing = await prisma.department.findUnique({ where: { id } });
-    if (!existing) {
-      throw new AppError('Department not found.', 404, 'DEPT_NOT_FOUND');
+    if (!data.workingDays || data.workingDays.length === 0) {
+      throw new AppError('At least one working day must be configured.', 400, 'WORKING_DAYS_REQUIRED');
     }
-
-    const updated = await prisma.department.update({
-      where: { id },
+    let settings = await prisma.institutionSettings.findFirst();
+    if (!settings) {
+      settings = await prisma.institutionSettings.create({ data: {} });
+    }
+    const updated = await prisma.institutionSettings.update({
+      where: { id: settings.id },
       data: {
-        name: data.name ?? existing.name,
-        description: data.description !== undefined ? data.description : existing.description,
-        status: data.status ?? existing.status,
+        schoolStartTime: data.schoolStartTime,
+        schoolEndTime: data.schoolEndTime,
+        workingDays: data.workingDays.join(','),
       },
     });
-
     await AuditService.log({
       userId: actorId,
-      action: 'DEPARTMENT_UPDATED',
-      entityType: 'Department',
-      entityId: id,
-      beforeState: existing,
-      afterState: updated,
+      action: 'SCHOOL_TIMINGS_UPDATED',
+      entityType: 'InstitutionSettings',
+      entityId: updated.id,
+      afterState: data,
       ipAddress,
     });
-
-    return updated;
-  }
-
-  static async assignDepartmentHod(
-    departmentId: string,
-    hodUserId: string,
-    reason: string,
-    actorId: string,
-    ipAddress?: string
-  ) {
-    const dept = await prisma.department.findUnique({ where: { id: departmentId } });
-    if (!dept) {
-      throw new AppError('Department not found.', 404, 'DEPT_NOT_FOUND');
-    }
-
-    const targetUser = await prisma.user.findUnique({
-      where: { id: hodUserId },
-      include: { userRoles: { include: { role: true } }, facultyProfile: true },
-    });
-
-    if (!targetUser || targetUser.status !== UserStatusEnum.ACTIVE) {
-      throw new AppError('The selected HOD must be an active user.', 400, 'INVALID_HOD_USER');
-    }
-
-    // Check if faculty is already HOD of another active department
-    const existingOtherDept = await prisma.department.findFirst({
-      where: {
-        hodUserId,
-        id: { not: departmentId },
-        status: 'ACTIVE',
-      },
-    });
-    if (existingOtherDept) {
-      throw new AppError(
-        `Faculty is already assigned as HOD of ${existingOtherDept.name} (${existingOtherDept.code}). Multiple active HOD roles are restricted.`,
-        400,
-        'HOD_ALREADY_ASSIGNED'
-      );
-    }
-
-    const hodRole = await prisma.role.findUnique({ where: { name: UserRoleEnum.HOD } });
-
-    const result = await prisma.$transaction(async (tx) => {
-      // 1. Close current active HOD history for this department
-      await tx.departmentHodHistory.updateMany({
-        where: { departmentId, status: 'ACTIVE' },
-        data: {
-          endDate: new Date(),
-          status: 'PAST',
-        },
-      });
-
-      // 2. Create new HOD history
-      const history = await tx.departmentHodHistory.create({
-        data: {
-          departmentId,
-          hodUserId,
-          assignedByUserId: actorId,
-          status: 'ACTIVE',
-          reason: reason || 'Department HOD appointment.',
-        },
-      });
-
-      // 3. Update department hodUserId
-      const updatedDept = await tx.department.update({
-        where: { id: departmentId },
-        data: { hodUserId },
-      });
-
-      // 4. Assign HOD role to user scoped to this department
-      if (hodRole) {
-        await tx.userRole.upsert({
-          where: {
-            userId_roleId: {
-              userId: hodUserId,
-              roleId: hodRole.id,
-            },
-          },
-          update: { departmentId },
-          create: {
-            userId: hodUserId,
-            roleId: hodRole.id,
-            departmentId,
-            assignedBy: actorId,
-          },
-        });
-      }
-
-      return { department: updatedDept, history };
-    });
-
-    await AuditService.log({
-      userId: actorId,
-      action: 'HOD_ASSIGNED',
-      entityType: 'Department',
-      entityId: departmentId,
-      afterState: { hodUserId, reason },
-      ipAddress,
-    });
-
-    return result;
+    return {
+      schoolStartTime: updated.schoolStartTime,
+      schoolEndTime: updated.schoolEndTime,
+      workingDays: updated.workingDays.split(',').filter(Boolean),
+    };
   }
 
   // ----------------------------------------------------
@@ -331,9 +146,18 @@ export class AcademicService {
       throw new AppError('Start date must be before end date.', 400, 'INVALID_DATE_RANGE');
     }
 
-    const derivedPrefix = (data.enrollmentPrefix && data.enrollmentPrefix.trim() !== '')
-      ? data.enrollmentPrefix.trim()
-      : (data.name.match(/\d{2,4}/)?.[0]?.slice(-2) || '26');
+    const trimmedPrefix = (data.enrollmentPrefix || '').trim();
+    if (!trimmedPrefix) {
+      throw new AppError(
+        'Mandatory enrollment prefix must be configured for the academic year (e.g. "26").',
+        400,
+        'ENROLLMENT_PREFIX_REQUIRED'
+      );
+    }
+    const seqLen = data.enrollmentSeqLength !== undefined ? Number(data.enrollmentSeqLength) : 4;
+    if (seqLen !== 3 && seqLen !== 4) {
+      throw new AppError('Enrollment sequence length must be either 3 or 4 digits.', 400, 'INVALID_SEQ_LENGTH');
+    }
 
     if (data.isCurrent) {
       await prisma.academicYear.updateMany({
@@ -349,8 +173,8 @@ export class AcademicService {
         endDate: end,
         isCurrent: data.isCurrent ?? false,
         status: data.isCurrent ? 'ACTIVE' : data.status || 'UPCOMING',
-        enrollmentPrefix: derivedPrefix,
-        enrollmentSeqLength: data.enrollmentSeqLength !== undefined ? Number(data.enrollmentSeqLength) : 4,
+        enrollmentPrefix: trimmedPrefix,
+        enrollmentSeqLength: seqLen,
         nextEnrollmentSeq: 1,
       },
     });
@@ -416,40 +240,59 @@ export class AcademicService {
   // ----------------------------------------------------
   // 3. CLASSES, SECTIONS & COORDINATORS
   // ----------------------------------------------------
-  static async getClasses(departmentId?: string, academicYearId?: string) {
+  static async getClasses(academicYearId?: string, includeInactive = true) {
     const where: any = {};
-    if (departmentId) where.departmentId = departmentId;
     if (academicYearId) where.academicYearId = academicYearId;
+    if (includeInactive === false) where.isActive = true;
 
-    return prisma.class.findMany({
+    const classes = await prisma.class.findMany({
       where,
       include: {
-        department: true,
         academicYear: true,
         sections: {
           include: {
-            _count: {
-              select: { students: true },
+            students: { where: { status: 'ACTIVE' }, select: { id: true } },
+            coordinatorHistories: {
+              where: { status: 'ACTIVE' },
+              include: { faculty: { include: { user: { select: { firstName: true, lastName: true } } } } },
             },
           },
+          orderBy: { name: 'asc' },
         },
         classSubjects: {
           include: {
             subject: true,
           },
         },
+        facultySubjectAssignments: {
+          where: { status: 'ACTIVE' },
+          include: {
+            faculty: { include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } } },
+            subject: { select: { id: true, code: true, name: true } },
+            section: { select: { id: true, name: true } },
+          },
+        },
       },
       orderBy: [{ order: 'asc' }, { name: 'asc' }],
     });
+
+    return classes.map((c) => ({
+      ...c,
+      activeStudentCount: c.sections.reduce((acc, s) => acc + s.students.length, 0),
+      sections: c.sections.map((s) => ({
+        ...s,
+        _count: { students: s.students.length },
+      })),
+    }));
   }
 
   static async createClass(
     data: {
       name: string;
-      code: string;
-      departmentId?: string;
+      code?: string;
       academicYearId: string;
       order?: number;
+      capacity?: number;
       educationLevel?: string;
     },
     actorId: string,
@@ -459,20 +302,29 @@ export class AcademicService {
       throw new AppError('Class name is required.', 400, 'INVALID_CLASS_NAME');
     }
 
-    const existingCode = await prisma.class.findUnique({ where: { code: data.code } });
+    const validatedOrder = validateSchoolClassStandard(data.name, data.order, data.educationLevel);
+    const normalizedName = data.name.trim();
+    const classCode = (data.code && data.code.trim()) || `CLS-${validatedOrder}`;
+    const level =
+      data.educationLevel ||
+      (validatedOrder <= 5 ? 'PRIMARY' : validatedOrder <= 8 ? 'MIDDLE' : 'SECONDARY');
+
+    const existingCode = await prisma.class.findFirst({
+      where: { academicYearId: data.academicYearId, code: classCode },
+    });
     if (existingCode) {
-      throw new AppError(`Class code '${data.code}' is already in use.`, 409, 'CLASS_CODE_EXISTS');
+      throw new AppError(`Class code '${classCode}' is already in use for this academic year.`, 409, 'CLASS_CODE_EXISTS');
     }
 
     const existingName = await prisma.class.findFirst({
       where: {
         academicYearId: data.academicYearId,
-        name: data.name,
+        name: normalizedName,
       },
     });
     if (existingName) {
       throw new AppError(
-        `Class '${data.name}' already exists in this academic year.`,
+        `Class '${normalizedName}' already exists in this academic year.`,
         409,
         'CLASS_EXISTS'
       );
@@ -480,11 +332,12 @@ export class AcademicService {
 
     const newClass = await prisma.class.create({
       data: {
-        name: data.name,
-        code: data.code,
-        order: data.order !== undefined ? Number(data.order) : 1,
-        educationLevel: data.educationLevel || 'PRIMARY',
-        departmentId: data.departmentId || null,
+        name: normalizedName,
+        code: classCode,
+        order: validatedOrder,
+        educationLevel: level,
+        capacity: data.capacity ?? null,
+        isActive: true,
         academicYearId: data.academicYearId,
       },
     });
@@ -501,18 +354,86 @@ export class AcademicService {
     return newClass;
   }
 
-  static async getSections(classId?: string) {
+  static async updateClass(
+    id: string,
+    data: { name?: string; capacity?: number; educationLevel?: string },
+    actorId: string,
+    ipAddress?: string
+  ) {
+    const existing = await prisma.class.findUnique({ where: { id } });
+    if (!existing) throw new AppError('Class not found.', 404, 'CLASS_NOT_FOUND');
+
+    const nextName = data.name ? data.name.trim() : existing.name;
+    const validatedOrder = validateSchoolClassStandard(nextName, existing.order, data.educationLevel || existing.educationLevel);
+
+    if (nextName !== existing.name) {
+      const dup = await prisma.class.findFirst({
+        where: { academicYearId: existing.academicYearId, name: nextName, id: { not: id } },
+      });
+      if (dup) throw new AppError(`Class '${nextName}' already exists in this academic year.`, 409, 'CLASS_EXISTS');
+    }
+
+    const updated = await prisma.class.update({
+      where: { id },
+      data: {
+        name: nextName,
+        order: validatedOrder,
+        capacity: data.capacity !== undefined ? data.capacity : existing.capacity,
+        educationLevel: data.educationLevel ?? existing.educationLevel,
+      },
+    });
+
+    await AuditService.log({
+      userId: actorId,
+      action: 'CLASS_UPDATED',
+      entityType: 'Class',
+      entityId: id,
+      beforeState: existing,
+      afterState: updated,
+      ipAddress,
+    });
+
+    return updated;
+  }
+
+  static async setClassStatus(id: string, isActive: boolean, actorId: string, ipAddress?: string) {
+    const existing = await prisma.class.findUnique({ where: { id } });
+    if (!existing) throw new AppError('Class not found.', 404, 'CLASS_NOT_FOUND');
+
+    const updated = await prisma.class.update({
+      where: { id },
+      data: { isActive },
+    });
+
+    await AuditService.log({
+      userId: actorId,
+      action: isActive ? 'CLASS_ACTIVATED' : 'CLASS_DEACTIVATED',
+      entityType: 'Class',
+      entityId: id,
+      beforeState: { isActive: existing.isActive },
+      afterState: { isActive },
+      ipAddress,
+    });
+
+    return updated;
+  }
+
+  static async getSections(classId?: string, includeInactive = true) {
     const where: any = {};
     if (classId) where.classId = classId;
+    if (includeInactive === false) where.isActive = true;
 
-    return prisma.section.findMany({
+    const sections = await prisma.section.findMany({
       where,
       include: {
         class: {
           include: {
-            department: true,
             academicYear: true,
           },
+        },
+        students: {
+          where: { status: 'ACTIVE' },
+          select: { id: true },
         },
         coordinatorHistories: {
           where: { status: 'ACTIVE' },
@@ -532,12 +453,21 @@ export class AcademicService {
             },
           },
         },
-        _count: {
-          select: { students: true },
+        facultySubjectAssignments: {
+          where: { status: 'ACTIVE' },
+          include: {
+            faculty: { include: { user: { select: { firstName: true, lastName: true } } } },
+            subject: { select: { name: true, code: true } },
+          },
         },
       },
       orderBy: { name: 'asc' },
     });
+
+    return sections.map((s) => ({
+      ...s,
+      _count: { students: s.students.length },
+    }));
   }
 
   static async createSection(
@@ -545,11 +475,19 @@ export class AcademicService {
     actorId: string,
     ipAddress?: string
   ) {
+    const parentClass = await prisma.class.findUnique({ where: { id: data.classId } });
+    if (!parentClass) {
+      throw new AppError('Parent class not found.', 404, 'CLASS_NOT_FOUND');
+    }
+    if (!parentClass.isActive) {
+      throw new AppError('Cannot create sections inside a deactivated class.', 400, 'CLASS_INACTIVE');
+    }
+
     const existing = await prisma.section.findUnique({
       where: {
         classId_name: {
           classId: data.classId,
-          name: data.name,
+          name: data.name.trim(),
         },
       },
     });
@@ -561,8 +499,9 @@ export class AcademicService {
     const section = await prisma.section.create({
       data: {
         classId: data.classId,
-        name: data.name,
+        name: data.name.trim(),
         capacity: data.capacity || 60,
+        isActive: true,
         coordinatorFacultyId: data.coordinatorFacultyId || null,
       },
     });
@@ -577,6 +516,66 @@ export class AcademicService {
     });
 
     return section;
+  }
+
+  static async updateSection(
+    id: string,
+    data: { name?: string; capacity?: number },
+    actorId: string,
+    ipAddress?: string
+  ) {
+    const existing = await prisma.section.findUnique({ where: { id } });
+    if (!existing) throw new AppError('Section not found.', 404, 'SECTION_NOT_FOUND');
+
+    const nextName = data.name ? data.name.trim() : existing.name;
+    if (nextName !== existing.name) {
+      const dup = await prisma.section.findUnique({
+        where: { classId_name: { classId: existing.classId, name: nextName } },
+      });
+      if (dup) throw new AppError(`Section '${nextName}' already exists in this class.`, 409, 'SECTION_EXISTS');
+    }
+
+    const updated = await prisma.section.update({
+      where: { id },
+      data: {
+        name: nextName,
+        capacity: data.capacity !== undefined ? data.capacity : existing.capacity,
+      },
+    });
+
+    await AuditService.log({
+      userId: actorId,
+      action: 'SECTION_UPDATED',
+      entityType: 'Section',
+      entityId: id,
+      beforeState: existing,
+      afterState: updated,
+      ipAddress,
+    });
+
+    return updated;
+  }
+
+  static async setSectionStatus(id: string, isActive: boolean, actorId: string, ipAddress?: string) {
+    const existing = await prisma.section.findUnique({ where: { id } });
+    if (!existing) throw new AppError('Section not found.', 404, 'SECTION_NOT_FOUND');
+
+    const updated = await prisma.section.update({
+      where: { id },
+      data: { isActive },
+    });
+
+    await AuditService.log({
+      userId: actorId,
+      action: isActive ? 'SECTION_ACTIVATED' : 'SECTION_DEACTIVATED',
+      entityType: 'Section',
+      entityId: id,
+      beforeState: { isActive: existing.isActive },
+      afterState: { isActive },
+      ipAddress,
+    });
+
+    return updated;
   }
 
   static async assignClassCoordinator(
@@ -727,14 +726,9 @@ export class AcademicService {
   // ----------------------------------------------------
   // 4. SUBJECTS & CLASS-SUBJECT ALLOCATIONS
   // ----------------------------------------------------
-  static async getSubjects(departmentId?: string) {
-    const where: any = {};
-    if (departmentId) where.departmentId = departmentId;
-
+  static async getSubjects() {
     return prisma.subject.findMany({
-      where,
       include: {
-        department: true,
         _count: {
           select: {
             classSubjects: true,
@@ -752,7 +746,6 @@ export class AcademicService {
       name: string;
       type?: string;
       credits?: number;
-      departmentId?: string;
       description?: string;
     },
     actorId: string,
@@ -769,7 +762,6 @@ export class AcademicService {
         name: data.name,
         type: data.type || 'THEORY',
         credits: data.credits !== undefined ? data.credits : 3.0,
-        departmentId: data.departmentId || null,
         description: data.description || null,
       },
     });
@@ -788,7 +780,7 @@ export class AcademicService {
 
   static async updateSubject(
     id: string,
-    data: { name?: string; type?: string; credits?: number; departmentId?: string; description?: string; status?: string },
+    data: { name?: string; type?: string; credits?: number; description?: string; status?: string },
     actorId: string,
     ipAddress?: string
   ) {
@@ -803,7 +795,6 @@ export class AcademicService {
         name: data.name ?? existing.name,
         type: data.type ?? existing.type,
         credits: data.credits !== undefined ? data.credits : existing.credits,
-        departmentId: data.departmentId !== undefined ? data.departmentId : existing.departmentId,
         description: data.description !== undefined ? data.description : existing.description,
         status: data.status ?? existing.status,
       },
@@ -901,7 +892,7 @@ export class AcademicService {
   ) {
     const faculty = await prisma.faculty.findUnique({
       where: { id: data.facultyId },
-      include: { user: true, department: true },
+      include: { user: true },
     });
     if (!faculty || faculty.status !== 'ACTIVE') {
       throw new AppError('Faculty member not found or inactive.', 400, 'INVALID_FACULTY');
@@ -944,16 +935,12 @@ export class AcademicService {
   static async getFacultyAssignments(filters: {
     academicYearId?: string;
     facultyId?: string;
-    departmentId?: string;
     classId?: string;
   }) {
     const where: any = {};
     if (filters.academicYearId) where.academicYearId = filters.academicYearId;
     if (filters.facultyId) where.facultyId = filters.facultyId;
     if (filters.classId) where.classId = filters.classId;
-    if (filters.departmentId) {
-      where.faculty = { departmentId: filters.departmentId };
-    }
 
     return prisma.facultySubjectAssignment.findMany({
       where,
@@ -968,7 +955,6 @@ export class AcademicService {
                 email: true,
               },
             },
-            department: true,
           },
         },
         class: true,
@@ -1093,12 +1079,12 @@ export class AcademicService {
   }
 
   static async getTimeSlots(academicYearId: string, dayOfWeek?: string) {
-    const where: any = { academicYearId };
+    const where: any = { academicYearId, isActive: true };
     if (dayOfWeek) where.dayOfWeek = dayOfWeek;
 
     return prisma.timeSlot.findMany({
       where,
-      orderBy: [{ dayOfWeek: 'asc' }, { periodNumber: 'asc' }],
+      orderBy: [{ dayOfWeek: 'asc' }, { sortOrder: 'asc' }, { startTime: 'asc' }],
     });
   }
 
@@ -1106,11 +1092,12 @@ export class AcademicService {
     data: {
       academicYearId: string;
       dayOfWeek: string;
-      periodNumber: number;
       name: string;
       startTime: string;
       endTime: string;
+      slotType?: 'TEACHING' | 'BREAK' | 'ASSEMBLY' | 'ACTIVITY';
       isBreak?: boolean;
+      sortOrder?: number;
     },
     actorId: string,
     ipAddress?: string
@@ -1119,33 +1106,69 @@ export class AcademicService {
       throw new AppError('Slot start time must be earlier than end time.', 400, 'INVALID_SLOT_TIME');
     }
 
-    const existing = await prisma.timeSlot.findUnique({
-      where: {
-        academicYearId_dayOfWeek_periodNumber: {
-          academicYearId: data.academicYearId,
-          dayOfWeek: data.dayOfWeek,
-          periodNumber: data.periodNumber,
-        },
-      },
-    });
+    const settings = await this.getSchoolTimings();
+    const workingDaysList = Array.isArray(settings.workingDays)
+      ? settings.workingDays
+      : String(settings.workingDays || '').split(',').map((d) => d.trim()).filter(Boolean);
 
-    if (existing) {
+    if (workingDaysList.length > 0 && !workingDaysList.includes(data.dayOfWeek)) {
       throw new AppError(
-        `Time slot Period ${data.periodNumber} for ${data.dayOfWeek} already exists in this academic year.`,
-        409,
-        'TIMESLOT_EXISTS'
+        `${data.dayOfWeek} is not configured as an active working day in School Timings.`,
+        400,
+        'NON_WORKING_DAY'
       );
     }
+
+    if (data.startTime < settings.schoolStartTime || data.endTime > settings.schoolEndTime) {
+      throw new AppError(
+        `Time slot (${data.startTime}–${data.endTime}) must stay within configured school timings (${settings.schoolStartTime}–${settings.schoolEndTime}).`,
+        400,
+        'OUTSIDE_SCHOOL_HOURS'
+      );
+    }
+
+    const existingSlots = await prisma.timeSlot.findMany({
+      where: {
+        academicYearId: data.academicYearId,
+        dayOfWeek: data.dayOfWeek,
+        isActive: true,
+      },
+      orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }],
+    });
+
+    const overlapping = existingSlots.find((s) => timeOverlap(data.startTime, data.endTime, s.startTime, s.endTime));
+    if (overlapping) {
+      throw new AppError(
+        `Time slot (${data.startTime}–${data.endTime}) overlaps with '${overlapping.name}' (${overlapping.startTime}–${overlapping.endTime}) on ${data.dayOfWeek}.`,
+        409,
+        'TIMESLOT_OVERLAP'
+      );
+    }
+
+    const slotType = data.slotType || (data.isBreak ? 'BREAK' : 'TEACHING');
+    const isBreak = data.isBreak !== undefined ? data.isBreak : slotType === 'BREAK';
+    const nextOrder = data.sortOrder ?? existingSlots.length + 1;
 
     const timeSlot = await prisma.timeSlot.create({
       data: {
         academicYearId: data.academicYearId,
         dayOfWeek: data.dayOfWeek,
-        periodNumber: data.periodNumber,
+        sortOrder: nextOrder,
+        slotType,
         name: data.name,
         startTime: data.startTime,
         endTime: data.endTime,
-        isBreak: data.isBreak || false,
+        isBreak,
+        isActive: true,
+      },
+    });
+
+    await prisma.timetableAuditLog.create({
+      data: {
+        action: 'SLOT_CREATED',
+        academicYearId: data.academicYearId,
+        performedByUserId: actorId,
+        newState: JSON.stringify(timeSlot),
       },
     });
 
@@ -1167,12 +1190,18 @@ export class AcademicService {
       name?: string;
       startTime?: string;
       endTime?: string;
+      slotType?: 'TEACHING' | 'BREAK' | 'ASSEMBLY' | 'ACTIVITY';
       isBreak?: boolean;
+      isActive?: boolean;
+      sortOrder?: number;
     },
     actorId: string,
     ipAddress?: string
   ) {
-    const existing = await prisma.timeSlot.findUnique({ where: { id } });
+    const existing = await prisma.timeSlot.findUnique({
+      where: { id },
+      include: { _count: { select: { timetableEntries: true } } },
+    });
     if (!existing) {
       throw new AppError('Time slot not found.', 404, 'TIMESLOT_NOT_FOUND');
     }
@@ -1183,13 +1212,69 @@ export class AcademicService {
       throw new AppError('Slot start time must be earlier than end time.', 400, 'INVALID_SLOT_TIME');
     }
 
+    const settings = await this.getSchoolTimings();
+    if (startTime < settings.schoolStartTime || endTime > settings.schoolEndTime) {
+      throw new AppError(
+        `Time slot (${startTime}–${endTime}) must stay within configured school timings (${settings.schoolStartTime}–${settings.schoolEndTime}).`,
+        400,
+        'OUTSIDE_SCHOOL_HOURS'
+      );
+    }
+
+    const siblingSlots = await prisma.timeSlot.findMany({
+      where: {
+        academicYearId: existing.academicYearId,
+        dayOfWeek: existing.dayOfWeek,
+        isActive: true,
+        id: { not: id },
+      },
+    });
+
+    const overlapping = siblingSlots.find((s) => timeOverlap(startTime, endTime, s.startTime, s.endTime));
+    if (overlapping) {
+      throw new AppError(
+        `Updated timing (${startTime}–${endTime}) overlaps with '${overlapping.name}' (${overlapping.startTime}–${overlapping.endTime}).`,
+        409,
+        'TIMESLOT_OVERLAP'
+      );
+    }
+
+    const nextSlotType = data.slotType ?? existing.slotType;
+    const nextIsBreak = data.isBreak !== undefined ? data.isBreak : nextSlotType === 'BREAK' ? true : existing.isBreak;
+
+    if ((nextIsBreak || nextSlotType === 'BREAK' || data.isActive === false) && existing._count.timetableEntries > 0) {
+      const scheduledWithSubject = await prisma.timetableEntry.count({
+        where: { timeSlotId: id, status: 'ACTIVE', subjectId: { not: null } },
+      });
+      if (scheduledWithSubject > 0) {
+        throw new AppError(
+          'Cannot deactivate or mark a slot with scheduled classes as a break. Clear assigned sessions first.',
+          400,
+          'SLOT_IN_USE'
+        );
+      }
+    }
+
     const updated = await prisma.timeSlot.update({
       where: { id },
       data: {
         name: data.name ?? existing.name,
         startTime,
         endTime,
-        isBreak: data.isBreak !== undefined ? data.isBreak : existing.isBreak,
+        slotType: nextSlotType,
+        isBreak: nextIsBreak,
+        isActive: data.isActive !== undefined ? data.isActive : existing.isActive,
+        sortOrder: data.sortOrder ?? existing.sortOrder,
+      },
+    });
+
+    await prisma.timetableAuditLog.create({
+      data: {
+        action: 'SLOT_UPDATED',
+        academicYearId: existing.academicYearId,
+        performedByUserId: actorId,
+        previousState: JSON.stringify(existing),
+        newState: JSON.stringify(updated),
       },
     });
 
@@ -1200,6 +1285,58 @@ export class AcademicService {
       entityId: id,
       beforeState: existing,
       afterState: updated,
+      ipAddress,
+    });
+
+    return updated;
+  }
+
+  static async reorderTimeSlots(
+    academicYearId: string,
+    dayOfWeek: string,
+    orderedSlotIds: string[],
+    actorId: string,
+    ipAddress?: string
+  ) {
+    const slots = await prisma.timeSlot.findMany({
+      where: { academicYearId, dayOfWeek, isActive: true },
+    });
+    const slotMap = new Map(slots.map((s) => [s.id, s]));
+    for (const id of orderedSlotIds) {
+      if (!slotMap.has(id)) {
+        throw new AppError(`Time slot ${id} does not belong to ${dayOfWeek} in this academic year.`, 400, 'INVALID_SLOT_ORDER');
+      }
+    }
+
+    await prisma.$transaction(
+      orderedSlotIds.map((id, idx) =>
+        prisma.timeSlot.update({
+          where: { id },
+          data: { sortOrder: idx + 1 },
+        })
+      )
+    );
+
+    const updated = await prisma.timeSlot.findMany({
+      where: { academicYearId, dayOfWeek, isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { startTime: 'asc' }],
+    });
+
+    await prisma.timetableAuditLog.create({
+      data: {
+        action: 'SLOT_REORDERED',
+        academicYearId,
+        performedByUserId: actorId,
+        newState: JSON.stringify({ dayOfWeek, orderedSlotIds }),
+      },
+    });
+
+    await AuditService.log({
+      userId: actorId,
+      action: 'TIME_SLOTS_REORDERED',
+      entityType: 'TimeSlot',
+      entityId: academicYearId,
+      afterState: { dayOfWeek, orderedSlotIds },
       ipAddress,
     });
 
@@ -1217,13 +1354,22 @@ export class AcademicService {
 
     if (existing._count.timetableEntries > 0) {
       throw new AppError(
-        'Cannot delete time slot with active assigned timetable lectures. Remove scheduled sessions first.',
+        'Cannot delete time slot with active assigned timetable sessions. Remove scheduled sessions first.',
         400,
         'SLOT_IN_USE'
       );
     }
 
     await prisma.timeSlot.delete({ where: { id } });
+
+    await prisma.timetableAuditLog.create({
+      data: {
+        action: 'SLOT_DELETED',
+        academicYearId: existing.academicYearId,
+        performedByUserId: actorId,
+        previousState: JSON.stringify(existing),
+      },
+    });
 
     await AuditService.log({
       userId: actorId,
@@ -1237,120 +1383,80 @@ export class AcademicService {
     return { success: true, message: 'Time slot deleted successfully.' };
   }
 
-  static async generateDefaultTimeSlots(
-    academicYearId: string,
-    days: string[] = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
-    actorId?: string
-  ) {
-    const defaultPeriods = [
-      { periodNumber: 1, name: 'Period 1', startTime: '08:00', endTime: '08:45', isBreak: false },
-      { periodNumber: 2, name: 'Period 2', startTime: '08:45', endTime: '09:30', isBreak: false },
-      { periodNumber: 3, name: 'Period 3', startTime: '09:30', endTime: '10:15', isBreak: false },
-      { periodNumber: 4, name: 'Short Break', startTime: '10:15', endTime: '10:30', isBreak: true },
-      { periodNumber: 5, name: 'Period 4', startTime: '10:30', endTime: '11:15', isBreak: false },
-      { periodNumber: 6, name: 'Period 5', startTime: '11:15', endTime: '12:00', isBreak: false },
-      { periodNumber: 7, name: 'Lunch Break', startTime: '12:00', endTime: '12:45', isBreak: true },
-      { periodNumber: 8, name: 'Period 6', startTime: '12:45', endTime: '13:30', isBreak: false },
-      { periodNumber: 9, name: 'Period 7', startTime: '13:30', endTime: '14:15', isBreak: false },
-      { periodNumber: 10, name: 'Period 8', startTime: '14:15', endTime: '15:00', isBreak: false },
-    ];
-
-    const results = [];
-    for (const day of days) {
-      for (const p of defaultPeriods) {
-        const slot = await prisma.timeSlot.upsert({
-          where: {
-            academicYearId_dayOfWeek_periodNumber: {
-              academicYearId,
-              dayOfWeek: day,
-              periodNumber: p.periodNumber,
-            },
-          },
-          update: {
-            name: p.name,
-            startTime: p.startTime,
-            endTime: p.endTime,
-            isBreak: p.isBreak,
-          },
-          create: {
-            academicYearId,
-            dayOfWeek: day,
-            periodNumber: p.periodNumber,
-            name: p.name,
-            startTime: p.startTime,
-            endTime: p.endTime,
-            isBreak: p.isBreak,
-          },
-        });
-        results.push(slot);
-      }
-    }
-
-    if (actorId) {
-      await AuditService.log({
-        userId: actorId,
-        action: 'TIME_SLOTS_INITIALIZED',
-        entityType: 'AcademicYear',
-        entityId: academicYearId,
-        afterState: { generatedSlotsCount: results.length },
-      });
-    }
-
-    return results;
-  }
-
   static async generateTimetableGrid(
     data: {
       academicYearId: string;
       classId: string;
       sectionId: string;
       days?: string[];
-      periods?: Array<{ periodNumber: number; name: string; startTime: string; endTime: string; isBreak?: boolean }>;
+      slots: Array<{
+        name: string;
+        startTime: string;
+        endTime: string;
+        slotType?: 'TEACHING' | 'BREAK' | 'ASSEMBLY' | 'ACTIVITY';
+        isBreak?: boolean;
+      }>;
       forceRegenerate?: boolean;
     },
     actorId: string,
     ipAddress?: string
   ) {
-    // 1. Validate Academic Year exists
     const year = await prisma.academicYear.findUnique({ where: { id: data.academicYearId } });
     if (!year) {
       throw new AppError('Cannot generate timetable. Academic year not found.', 404, 'ACADEMIC_YEAR_NOT_FOUND');
     }
 
-    // 2. Validate Class exists and belongs to year
     const classItem = await prisma.class.findFirst({
       where: { id: data.classId, academicYearId: data.academicYearId },
     });
-    if (!classItem) {
-      throw new AppError('Cannot generate timetable. Selected class was not found in the academic year.', 404, 'CLASS_NOT_FOUND');
+    if (!classItem || !classItem.isActive) {
+      throw new AppError('Cannot generate timetable. Selected class was not found or is inactive.', 404, 'CLASS_NOT_FOUND');
     }
 
-    // 3. Validate Section exists and belongs to class
     const section = await prisma.section.findFirst({
       where: { id: data.sectionId, classId: data.classId },
     });
-    if (!section) {
-      throw new AppError(`Cannot generate timetable. No active section is configured for Class ${classItem.name}.`, 404, 'SECTION_NOT_FOUND');
+    if (!section || !section.isActive) {
+      throw new AppError(`Cannot generate timetable. No active section found for Class ${classItem.name}.`, 404, 'SECTION_NOT_FOUND');
     }
 
-    // 4. Default 8 periods with configurable timings
-    const defaultPeriods = data.periods && data.periods.length > 0 ? data.periods : [
-      { periodNumber: 1, name: 'Period 1', startTime: '08:00', endTime: '08:45', isBreak: false },
-      { periodNumber: 2, name: 'Period 2', startTime: '08:45', endTime: '09:30', isBreak: false },
-      { periodNumber: 3, name: 'Period 3', startTime: '09:30', endTime: '10:15', isBreak: false },
-      { periodNumber: 4, name: 'Period 4', startTime: '10:30', endTime: '11:15', isBreak: false },
-      { periodNumber: 5, name: 'Period 5', startTime: '11:15', endTime: '12:00', isBreak: false },
-      { periodNumber: 6, name: 'Period 6', startTime: '12:45', endTime: '13:30', isBreak: false },
-      { periodNumber: 7, name: 'Period 7', startTime: '13:30', endTime: '14:15', isBreak: false },
-      { periodNumber: 8, name: 'Period 8', startTime: '14:15', endTime: '15:00', isBreak: false },
-    ];
+    if (!data.slots || data.slots.length === 0) {
+      throw new AppError('Custom schedule slots must be configured before generating a timetable grid.', 400, 'MISSING_TIME_SLOTS');
+    }
 
-    // 5. Configurable working days (default Mon-Sat)
-    const workingDays = data.days && data.days.length > 0
-      ? data.days
-      : ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+    const settings = await this.getSchoolTimings();
+    const configuredDays = Array.isArray(settings.workingDays)
+      ? settings.workingDays
+      : String(settings.workingDays || '').split(',').map((d) => d.trim()).filter(Boolean);
 
-    // 6. Check existing timetable entries for this section
+    const workingDays = data.days && data.days.length > 0 ? data.days : configuredDays;
+    if (workingDays.length === 0) {
+      throw new AppError('School working days are not configured. Set working days first.', 400, 'MISSING_WORKING_DAYS');
+    }
+
+    // Validate custom slot ordering, timings, and overlaps before writing
+    const sortedInputSlots = [...data.slots].sort((a, b) => a.startTime.localeCompare(b.startTime));
+    for (let i = 0; i < sortedInputSlots.length; i++) {
+      const curr = sortedInputSlots[i];
+      if (curr.startTime >= curr.endTime) {
+        throw new AppError(`Slot '${curr.name}' start time must precede end time.`, 400, 'INVALID_SLOT_TIME');
+      }
+      if (curr.startTime < settings.schoolStartTime || curr.endTime > settings.schoolEndTime) {
+        throw new AppError(
+          `Slot '${curr.name}' (${curr.startTime}–${curr.endTime}) exceeds configured school hours (${settings.schoolStartTime}–${settings.schoolEndTime}).`,
+          400,
+          'OUTSIDE_SCHOOL_HOURS'
+        );
+      }
+      if (i > 0 && timeOverlap(sortedInputSlots[i - 1].startTime, sortedInputSlots[i - 1].endTime, curr.startTime, curr.endTime)) {
+        throw new AppError(
+          `Slot '${curr.name}' (${curr.startTime}–${curr.endTime}) overlaps with '${sortedInputSlots[i - 1].name}'.`,
+          409,
+          'TIMESLOT_OVERLAP'
+        );
+      }
+    }
+
     const existingEntries = await prisma.timetableEntry.findMany({
       where: {
         academicYearId: data.academicYearId,
@@ -1375,9 +1481,7 @@ export class AcademicService {
       };
     }
 
-    // 7. Transactional Grid Generation
     const result = await prisma.$transaction(async (tx) => {
-      // If forceRegenerate, clear existing entries
       if (data.forceRegenerate && existingEntries.length > 0) {
         await tx.timetableEntry.deleteMany({
           where: {
@@ -1388,55 +1492,57 @@ export class AcademicService {
         });
       }
 
-      // Upsert TimeSlots
-      const timeSlotMap = new Map<string, string>();
+      const validActor = actorId ? await tx.user.findUnique({ where: { id: actorId }, select: { id: true } }) : null;
+      const createdEntries = [];
+
       for (const day of workingDays) {
-        for (const p of defaultPeriods) {
-          const slot = await tx.timeSlot.upsert({
+        for (let idx = 0; idx < sortedInputSlots.length; idx++) {
+          const p = sortedInputSlots[idx];
+          const slotType = p.slotType || (p.isBreak ? 'BREAK' : 'TEACHING');
+          const isBreak = p.isBreak !== undefined ? p.isBreak : slotType === 'BREAK';
+
+          let slot = await tx.timeSlot.findFirst({
             where: {
-              academicYearId_dayOfWeek_periodNumber: {
-                academicYearId: data.academicYearId,
-                dayOfWeek: day,
-                periodNumber: p.periodNumber,
-              },
-            },
-            update: {
-              name: p.name,
-              startTime: p.startTime,
-              endTime: p.endTime,
-              isBreak: p.isBreak ?? false,
-            },
-            create: {
               academicYearId: data.academicYearId,
               dayOfWeek: day,
-              periodNumber: p.periodNumber,
-              name: p.name,
               startTime: p.startTime,
               endTime: p.endTime,
-              isBreak: p.isBreak ?? false,
             },
           });
-          timeSlotMap.set(`${day}_${p.periodNumber}`, slot.id);
-        }
-      }
 
-      // Check if actorId corresponds to a real user in the DB
-      const validActor = actorId ? await tx.user.findUnique({ where: { id: actorId }, select: { id: true } }) : null;
-
-      // Generate empty period slots in timetable
-      const createdEntries = [];
-      for (const day of workingDays) {
-        for (const p of defaultPeriods) {
-          const slotId = timeSlotMap.get(`${day}_${p.periodNumber}`);
-          if (!slotId) continue;
+          if (slot) {
+            slot = await tx.timeSlot.update({
+              where: { id: slot.id },
+              data: {
+                name: p.name,
+                slotType,
+                isBreak,
+                sortOrder: idx + 1,
+                isActive: true,
+              },
+            });
+          } else {
+            slot = await tx.timeSlot.create({
+              data: {
+                academicYearId: data.academicYearId,
+                dayOfWeek: day,
+                sortOrder: idx + 1,
+                slotType,
+                name: p.name,
+                startTime: p.startTime,
+                endTime: p.endTime,
+                isBreak,
+                isActive: true,
+              },
+            });
+          }
 
           const entry = await tx.timetableEntry.create({
             data: {
               academicYearId: data.academicYearId,
-              departmentId: classItem.departmentId || null,
               classId: data.classId,
               sectionId: data.sectionId,
-              timeSlotId: slotId,
+              timeSlotId: slot.id,
               dayOfWeek: day,
               status: 'ACTIVE',
               createdByUserId: validActor ? validActor.id : null,
@@ -1454,6 +1560,17 @@ export class AcademicService {
       return createdEntries;
     });
 
+    await prisma.timetableAuditLog.create({
+      data: {
+        action: 'GRID_GENERATED',
+        academicYearId: data.academicYearId,
+        classId: data.classId,
+        sectionId: data.sectionId,
+        performedByUserId: actorId,
+        newState: JSON.stringify({ days: workingDays, slotsCount: sortedInputSlots.length }),
+      },
+    });
+
     await AuditService.log({
       userId: actorId,
       action: 'TIMETABLE_GRID_GENERATED',
@@ -1469,7 +1586,7 @@ export class AcademicService {
     });
 
     return {
-      message: `Successfully generated ${result.length} daily timetable period slots for Class ${classItem.name} (${section.name}).`,
+      message: `Successfully configured ${result.length} flexible timetable slots for ${classItem.name} (${section.name}).`,
       alreadyExists: false,
       totalSlots: result.length,
       entries: result,
@@ -1539,140 +1656,214 @@ export class AcademicService {
     timeSlotId: string;
     dayOfWeek: string;
     excludeEntryId?: string;
+    effectiveDate?: string;
   }) {
     const slot = await prisma.timeSlot.findUnique({ where: { id: data.timeSlotId } });
-    if (!slot) {
-      return { hasConflict: true, type: 'INVALID_SLOT', message: 'Selected time slot does not exist.' };
+    if (!slot || !slot.isActive) {
+      return { hasConflict: true, type: 'INVALID_SLOT', message: 'Selected time slot does not exist or is inactive.' };
     }
 
-    if (slot.isBreak) {
-      return { hasConflict: true, type: 'BREAK_SLOT', message: `Cannot schedule classes during '${slot.name}'.` };
+    if (slot.isBreak || slot.slotType === 'BREAK' || slot.slotType === 'ASSEMBLY') {
+      return {
+        hasConflict: true,
+        type: 'BREAK_SLOT',
+        message: `Cannot schedule regular academic subjects during '${slot.name}' (${slot.slotType}).`,
+      };
     }
 
-    const whereBase: any = {
+    const settings = await this.getSchoolTimings();
+    const workingDaysList = Array.isArray(settings.workingDays)
+      ? settings.workingDays
+      : String(settings.workingDays || '').split(',').map((d) => d.trim()).filter(Boolean);
+
+    if (workingDaysList.length > 0 && !workingDaysList.includes(data.dayOfWeek)) {
+      return {
+        hasConflict: true,
+        type: 'NON_WORKING_DAY',
+        message: `Cannot schedule on ${data.dayOfWeek}; it is outside configured school working days.`,
+      };
+    }
+
+    if (slot.startTime < settings.schoolStartTime || slot.endTime > settings.schoolEndTime) {
+      return {
+        hasConflict: true,
+        type: 'OUTSIDE_SCHOOL_HOURS',
+        message: `Slot '${slot.name}' (${slot.startTime}–${slot.endTime}) is outside configured school timings (${settings.schoolStartTime}–${settings.schoolEndTime}).`,
+      };
+    }
+
+    // Validate active class and section
+    if (data.classId) {
+      const cls = await prisma.class.findUnique({ where: { id: data.classId } });
+      if (!cls || !cls.isActive) {
+        return { hasConflict: true, type: 'CLASS_INACTIVE', message: 'Selected class is inactive or missing.' };
+      }
+    }
+
+    if (data.sectionId) {
+      const sec = await prisma.section.findUnique({
+        where: { id: data.sectionId },
+        include: { class: true },
+      });
+      if (!sec || !sec.isActive || !sec.class.isActive) {
+        return { hasConflict: true, type: 'SECTION_INACTIVE', message: 'Selected class section is inactive or missing.' };
+      }
+    }
+
+    if (data.subjectId) {
+      const sub = await prisma.subject.findUnique({ where: { id: data.subjectId } });
+      if (!sub || sub.status !== 'ACTIVE') {
+        return { hasConflict: true, type: 'SUBJECT_INACTIVE', message: 'Selected subject is inactive or missing.' };
+      }
+    }
+
+    const whereSameDay: any = {
       academicYearId: data.academicYearId,
-      timeSlotId: data.timeSlotId,
+      dayOfWeek: data.dayOfWeek,
       status: 'ACTIVE',
     };
     if (data.excludeEntryId) {
-      whereBase.id = { not: data.excludeEntryId };
+      whereSameDay.id = { not: data.excludeEntryId };
     }
 
-    // 1. Faculty Overlap Collision
+    const dayEntries = await prisma.timetableEntry.findMany({
+      where: whereSameDay,
+      include: {
+        class: true,
+        section: true,
+        subject: true,
+        room: true,
+        timeSlot: true,
+        faculty: { include: { user: true } },
+      },
+    });
+
+    const overlappingEntries = dayEntries.filter(
+      (e) => e.timeSlot && timeOverlap(slot.startTime, slot.endTime, e.timeSlot.startTime, e.timeSlot.endTime)
+    );
+
+    // 1. Faculty Time-Interval Overlap Collision
     if (data.facultyId) {
-      const facultyConflict = await prisma.timetableEntry.findFirst({
-        where: {
-          ...whereBase,
-          facultyId: data.facultyId,
-        },
-        include: {
-          class: true,
-          section: true,
-          subject: true,
-          faculty: { include: { user: true } },
-        },
-      });
+      const facultyConflict = overlappingEntries.find((e) => e.facultyId === data.facultyId);
       if (facultyConflict) {
         return {
           hasConflict: true,
           type: 'FACULTY_CONFLICT',
-          message: 'Faculty is already assigned to another class during this period.',
+          message: `Teacher is already scheduled for ${facultyConflict.class?.name || ''} ${facultyConflict.section?.name || ''} (${facultyConflict.timeSlot.startTime}–${facultyConflict.timeSlot.endTime}) on ${data.dayOfWeek}.`,
           conflictingEntry: facultyConflict,
         };
       }
     }
 
-    // 2. Room Collision
+    // 2. Room Time-Interval Collision
     if (data.roomId) {
-      const roomConflict = await prisma.timetableEntry.findFirst({
-        where: {
-          ...whereBase,
-          roomId: data.roomId,
-        },
-        include: {
-          class: true,
-          section: true,
-          room: true,
-        },
-      });
+      const roomConflict = overlappingEntries.find((e) => e.roomId === data.roomId);
       if (roomConflict) {
         return {
           hasConflict: true,
           type: 'ROOM_CONFLICT',
-          message: `Room is already occupied by another class during this period.`,
+          message: `Classroom is already occupied during ${roomConflict.timeSlot.startTime}–${roomConflict.timeSlot.endTime} on ${data.dayOfWeek}.`,
           conflictingEntry: roomConflict,
         };
       }
     }
 
-    // 3. Section Collision
+    // 3. Section Time-Interval Collision
     if (data.sectionId) {
-      const sectionConflict = await prisma.timetableEntry.findFirst({
-        where: {
-          ...whereBase,
-          sectionId: data.sectionId,
-          subjectId: { not: null },
-        },
-        include: {
-          subject: true,
-          section: true,
-        },
-      });
+      const sectionConflict = overlappingEntries.find(
+        (e) => e.sectionId === data.sectionId && (e.subjectId !== null || e.timeSlotId === data.timeSlotId)
+      );
       if (sectionConflict) {
         return {
           hasConflict: true,
           type: 'SECTION_CONFLICT',
-          message: `This class section already has a subject scheduled for this period.`,
+          message: `This class section already has a scheduled slot overlapping ${slot.startTime}–${slot.endTime} on ${data.dayOfWeek}.`,
           conflictingEntry: sectionConflict,
         };
       }
     }
 
-    // 4. Faculty Leave Collision (Active Approved Leaves)
+    // 4. Faculty Status & Approved Leave Overlap Check
     if (data.facultyId) {
       const faculty = await prisma.faculty.findUnique({
         where: { id: data.facultyId },
         include: { user: true },
       });
 
-      if (faculty) {
-        const activeLeave = await prisma.facultyLeave.findFirst({
-          where: {
-            userId: faculty.userId,
-            status: 'APPROVED',
-          },
-        });
-        if (activeLeave && activeLeave.totalDays > 30) {
-          return {
-            hasConflict: true,
-            type: 'FACULTY_LEAVE_CONFLICT',
-            message: `Faculty ${faculty.user.firstName} ${faculty.user.lastName} is currently on approved long-term leave (${activeLeave.leaveType}).`,
-          };
+      if (!faculty || faculty.status !== 'ACTIVE' || faculty.user.status !== 'ACTIVE') {
+        return {
+          hasConflict: true,
+          type: 'FACULTY_INACTIVE',
+          message: 'Selected teacher account or faculty profile is inactive.',
+        };
+      }
+
+      const approvedLeaves = await prisma.facultyLeave.findMany({
+        where: {
+          userId: faculty.userId,
+          status: 'APPROVED',
+        },
+        orderBy: { startDate: 'desc' },
+      });
+
+      const targetDate = data.effectiveDate ? new Date(`${data.effectiveDate}T12:00:00Z`) : new Date();
+      targetDate.setHours(0, 0, 0, 0);
+
+      const overlappingLeave = approvedLeaves.find((lv) => {
+        const start = new Date(lv.startDate);
+        const end = new Date(lv.endDate);
+        start.setHours(0, 0, 0, 0);
+        end.setHours(23, 59, 59, 999);
+
+        if (data.effectiveDate) {
+          return targetDate >= start && targetDate <= end;
         }
+        // When scheduling recurring weekly timetable, warn/block if leave is currently active or overlaps today/upcoming dates covering this weekday
+        if (end < targetDate) return false;
+        const dayNames = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+        const cursor = new Date(Math.max(start.getTime(), targetDate.getTime()));
+        const maxScan = new Date(Math.min(end.getTime(), cursor.getTime() + 14 * 86400000));
+        while (cursor <= maxScan) {
+          if (dayNames[cursor.getDay()] === data.dayOfWeek) return true;
+          cursor.setDate(cursor.getDate() + 1);
+        }
+        return false;
+      });
+
+      if (overlappingLeave) {
+        return {
+          hasConflict: true,
+          type: 'FACULTY_LEAVE_CONFLICT',
+          message: `Faculty ${faculty.user.firstName} ${faculty.user.lastName} has an approved leave (${overlappingLeave.leaveType}: ${overlappingLeave.startDate.toISOString().slice(0, 10)} to ${overlappingLeave.endDate.toISOString().slice(0, 10)}).`,
+        };
       }
 
       // 5. Faculty Availability Violation
-      const unavailableSlot = await prisma.facultyAvailability.findFirst({
+      const availabilities = await prisma.facultyAvailability.findMany({
         where: {
           facultyId: data.facultyId,
           academicYearId: data.academicYearId,
           dayOfWeek: data.dayOfWeek,
           isAvailable: false,
-          OR: [
-            { timeSlotId: data.timeSlotId },
-            { timeSlotId: null },
-          ],
         },
       });
+
+      const unavailableSlot = availabilities.find(
+        (av) =>
+          av.timeSlotId === data.timeSlotId ||
+          av.timeSlotId === null ||
+          (av.startTime && av.endTime && timeOverlap(slot.startTime, slot.endTime, av.startTime, av.endTime))
+      );
+
       if (unavailableSlot) {
         return {
           hasConflict: true,
           type: 'AVAILABILITY_CONFLICT',
-          message: `Faculty is marked unavailable on ${data.dayOfWeek}${unavailableSlot.reason ? ` (${unavailableSlot.reason})` : ''}.`,
+          message: `Teacher is marked unavailable on ${data.dayOfWeek}${unavailableSlot.reason ? ` (${unavailableSlot.reason})` : ''}.`,
         };
       }
 
-      // 6. Faculty Subject Assignment Eligibility (if assignments exist for this class)
+      // 6. Faculty Subject Assignment Eligibility (if assignments exist for this class+subject)
       if (data.classId && data.subjectId) {
         const classSubjectAssignments = await prisma.facultySubjectAssignment.findMany({
           where: {
@@ -1688,7 +1879,7 @@ export class AcademicService {
             return {
               hasConflict: true,
               type: 'FACULTY_ELIGIBILITY_CONFLICT',
-              message: 'Selected faculty is not authorized/assigned to teach this subject for this class.',
+              message: 'Selected teacher is not assigned to teach this subject for this class.',
             };
           }
         }
@@ -1698,9 +1889,44 @@ export class AcademicService {
     return { hasConflict: false };
   }
 
+  private static async notifyTimetableAffectedUsers(params: {
+    sectionId: string;
+    facultyId?: string | null;
+    title: string;
+    message: string;
+  }) {
+    try {
+      const targetUserIds = new Set<string>();
+      if (params.facultyId) {
+        const f = await prisma.faculty.findUnique({ where: { id: params.facultyId }, select: { userId: true } });
+        if (f?.userId) targetUserIds.add(f.userId);
+      }
+      const students = await prisma.student.findMany({
+        where: { sectionId: params.sectionId, status: 'ACTIVE' },
+        select: { userId: true },
+        take: 150,
+      });
+      for (const s of students) {
+        if (s.userId) targetUserIds.add(s.userId);
+      }
+
+      if (targetUserIds.size > 0) {
+        await prisma.notification.createMany({
+          data: Array.from(targetUserIds).map((userId) => ({
+            userId,
+            title: params.title,
+            message: params.message,
+            type: 'TIMETABLE',
+          })),
+        });
+      }
+    } catch {
+      // Do not fail timetable transaction if notification dispatch encounters transient issues
+    }
+  }
+
   static async getTimetable(filters: {
     academicYearId: string;
-    departmentId?: string;
     classId?: string;
     sectionId?: string;
     facultyId?: string;
@@ -1712,7 +1938,6 @@ export class AcademicService {
       status: 'ACTIVE',
     };
 
-    if (filters.departmentId) where.departmentId = filters.departmentId;
     if (filters.classId) where.classId = filters.classId;
     if (filters.sectionId) where.sectionId = filters.sectionId;
     if (filters.facultyId) where.facultyId = filters.facultyId;
@@ -1737,55 +1962,137 @@ export class AcademicService {
                 email: true,
               },
             },
-            department: true,
           },
         },
       },
       orderBy: [
         { dayOfWeek: 'asc' },
-        { timeSlot: { periodNumber: 'asc' } },
+        { timeSlot: { sortOrder: 'asc' } },
       ],
+    });
+  }
+
+  static async getTimetableView(filters: {
+    academicYearId: string;
+    classId?: string;
+    sectionId?: string;
+    facultyId?: string;
+    dayOfWeek?: string;
+  }) {
+    const [schoolTimings, entries, enrolledStudents, assignedTeachers] = await Promise.all([
+      this.getSchoolTimings(),
+      this.getTimetable(filters),
+      filters.sectionId || filters.classId
+        ? prisma.student.findMany({
+            where: {
+              status: 'ACTIVE',
+              ...(filters.sectionId ? { sectionId: filters.sectionId } : { section: { classId: filters.classId } }),
+            },
+            include: {
+              user: { select: { id: true, firstName: true, lastName: true, email: true } },
+              section: { include: { class: true } },
+            },
+            orderBy: { campusId: 'asc' },
+          })
+        : Promise.resolve([]),
+      filters.classId || filters.facultyId
+        ? prisma.facultySubjectAssignment.findMany({
+            where: {
+              academicYearId: filters.academicYearId,
+              status: 'ACTIVE',
+              ...(filters.classId ? { classId: filters.classId } : {}),
+              ...(filters.sectionId
+                ? { OR: [{ sectionId: filters.sectionId }, { sectionId: null }] }
+                : {}),
+              ...(filters.facultyId ? { facultyId: filters.facultyId } : {}),
+            },
+            include: {
+              faculty: { include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } } },
+              subject: true,
+              section: true,
+              class: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    // Also surface active timetable-scheduled teachers even if not separately duplicated in FacultySubjectAssignment
+    const seenPairs = new Set(
+      assignedTeachers.map((a: any) => `${a.facultyId}:${a.subjectId || ''}:${a.sectionId || ''}`)
+    );
+    const mergedTeachers: any[] = [...assignedTeachers];
+    for (const entry of entries as any[]) {
+      if (!entry.facultyId || !entry.faculty) continue;
+      const key = `${entry.facultyId}:${entry.subjectId || ''}:${entry.sectionId || ''}`;
+      if (seenPairs.has(key)) continue;
+      seenPairs.add(key);
+      mergedTeachers.push({
+        id: `tt-${entry.id}`,
+        facultyId: entry.facultyId,
+        subjectId: entry.subjectId,
+        sectionId: entry.sectionId,
+        classId: entry.classId,
+        faculty: entry.faculty,
+        subject: entry.subject,
+        section: entry.section,
+        class: entry.class,
+        source: 'TIMETABLE',
+      });
+    }
+
+    return {
+      schoolTimings,
+      entries,
+      enrolledStudents,
+      assignedTeachers: mergedTeachers,
+    };
+  }
+
+  static async getTimetableAuditLogs(filters: {
+    academicYearId?: string;
+    sectionId?: string;
+    limit?: number;
+  }) {
+    const where: any = {};
+    if (filters.academicYearId) where.academicYearId = filters.academicYearId;
+    if (filters.sectionId) where.sectionId = filters.sectionId;
+
+    return prisma.timetableAuditLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: filters.limit || 50,
     });
   }
 
   static async createTimetableEntry(
     data: {
       academicYearId: string;
-      departmentId?: string;
       classId: string;
       sectionId: string;
-      subjectId: string;
-      facultyId: string;
-      roomId: string;
+      subjectId?: string;
+      facultyId?: string;
+      roomId?: string;
       timeSlotId: string;
       dayOfWeek: string;
     },
     actorId: string,
     ipAddress?: string
   ) {
-    // Run 5-way backend conflict detection
     const conflict = await this.checkTimetableConflicts(data);
     if (conflict.hasConflict) {
       throw new AppError(conflict.message || 'Timetable scheduling conflict detected.', 409, conflict.type || 'TIMETABLE_CONFLICT');
     }
-
-    const section = await prisma.section.findUnique({
-      where: { id: data.sectionId },
-      include: { class: true },
-    });
-    const departmentId = data.departmentId || section?.class.departmentId || null;
 
     const validActor = actorId ? await prisma.user.findUnique({ where: { id: actorId }, select: { id: true } }) : null;
 
     const entry = await prisma.timetableEntry.create({
       data: {
         academicYearId: data.academicYearId,
-        departmentId: departmentId,
         classId: data.classId,
         sectionId: data.sectionId,
-        subjectId: data.subjectId,
-        facultyId: data.facultyId,
-        roomId: data.roomId,
+        subjectId: data.subjectId || null,
+        facultyId: data.facultyId || null,
+        roomId: data.roomId || null,
         timeSlotId: data.timeSlotId,
         dayOfWeek: data.dayOfWeek,
         createdByUserId: validActor ? validActor.id : null,
@@ -1798,6 +2105,31 @@ export class AcademicService {
         timeSlot: true,
         faculty: { include: { user: true } },
       },
+    });
+
+    await prisma.timetableAuditLog.create({
+      data: {
+        timetableEntryId: entry.id,
+        action: 'ENTRY_CREATED',
+        academicYearId: entry.academicYearId,
+        classId: entry.classId,
+        sectionId: entry.sectionId,
+        performedByUserId: actorId,
+        newState: JSON.stringify({
+          dayOfWeek: entry.dayOfWeek,
+          slot: `${entry.timeSlot.name} (${entry.timeSlot.startTime}-${entry.timeSlot.endTime})`,
+          subject: entry.subject?.name,
+          facultyId: entry.facultyId,
+          room: entry.room?.roomNumber,
+        }),
+      },
+    });
+
+    await this.notifyTimetableAffectedUsers({
+      sectionId: entry.sectionId,
+      facultyId: entry.facultyId,
+      title: 'Timetable Updated',
+      message: `${entry.class.name} (${entry.section.name}) scheduled ${entry.subject?.name || entry.timeSlot.name} on ${entry.dayOfWeek} (${entry.timeSlot.startTime}–${entry.timeSlot.endTime}).`,
     });
 
     await AuditService.log({
@@ -1815,11 +2147,12 @@ export class AcademicService {
   static async updateTimetableEntry(
     id: string,
     data: {
-      subjectId?: string;
-      facultyId?: string;
-      roomId?: string;
+      subjectId?: string | null;
+      facultyId?: string | null;
+      roomId?: string | null;
       timeSlotId?: string;
       dayOfWeek?: string;
+      status?: string;
     },
     actorId: string,
     ipAddress?: string
@@ -1829,13 +2162,17 @@ export class AcademicService {
       throw new AppError('Timetable entry not found.', 404, 'TIMETABLE_ENTRY_NOT_FOUND');
     }
 
+    const nextSubjectId = data.subjectId !== undefined ? data.subjectId : existing.subjectId;
+    const nextFacultyId = data.facultyId !== undefined ? data.facultyId : existing.facultyId;
+    const nextRoomId = data.roomId !== undefined ? data.roomId : existing.roomId;
+
     const checkData = {
       academicYearId: existing.academicYearId,
       classId: existing.classId,
       sectionId: existing.sectionId,
-      subjectId: (data.subjectId || existing.subjectId) || undefined,
-      facultyId: (data.facultyId || existing.facultyId) || undefined,
-      roomId: (data.roomId || existing.roomId) || undefined,
+      subjectId: nextSubjectId || undefined,
+      facultyId: nextFacultyId || undefined,
+      roomId: nextRoomId || undefined,
       timeSlotId: data.timeSlotId || existing.timeSlotId,
       dayOfWeek: data.dayOfWeek || existing.dayOfWeek,
       excludeEntryId: id,
@@ -1849,11 +2186,12 @@ export class AcademicService {
     const updated = await prisma.timetableEntry.update({
       where: { id },
       data: {
-        subjectId: data.subjectId ?? existing.subjectId,
-        facultyId: data.facultyId ?? existing.facultyId,
-        roomId: data.roomId ?? existing.roomId,
+        subjectId: nextSubjectId,
+        facultyId: nextFacultyId,
+        roomId: nextRoomId,
         timeSlotId: data.timeSlotId ?? existing.timeSlotId,
         dayOfWeek: data.dayOfWeek ?? existing.dayOfWeek,
+        status: data.status ?? existing.status,
       },
       include: {
         class: true,
@@ -1863,6 +2201,38 @@ export class AcademicService {
         timeSlot: true,
         faculty: { include: { user: true } },
       },
+    });
+
+    await prisma.timetableAuditLog.create({
+      data: {
+        timetableEntryId: id,
+        action: 'ENTRY_UPDATED',
+        academicYearId: updated.academicYearId,
+        classId: updated.classId,
+        sectionId: updated.sectionId,
+        performedByUserId: actorId,
+        previousState: JSON.stringify({
+          dayOfWeek: existing.dayOfWeek,
+          timeSlotId: existing.timeSlotId,
+          subjectId: existing.subjectId,
+          facultyId: existing.facultyId,
+          roomId: existing.roomId,
+        }),
+        newState: JSON.stringify({
+          dayOfWeek: updated.dayOfWeek,
+          timeSlotId: updated.timeSlotId,
+          subjectId: updated.subjectId,
+          facultyId: updated.facultyId,
+          roomId: updated.roomId,
+        }),
+      },
+    });
+
+    await this.notifyTimetableAffectedUsers({
+      sectionId: updated.sectionId,
+      facultyId: updated.facultyId,
+      title: 'Timetable Schedule Changed',
+      message: `${updated.class.name} (${updated.section.name}) ${updated.timeSlot.name} (${updated.timeSlot.startTime}–${updated.timeSlot.endTime}) on ${updated.dayOfWeek} updated.`,
     });
 
     await AuditService.log({
@@ -1879,12 +2249,39 @@ export class AcademicService {
   }
 
   static async deleteTimetableEntry(id: string, actorId: string, ipAddress?: string) {
-    const existing = await prisma.timetableEntry.findUnique({ where: { id } });
+    const existing = await prisma.timetableEntry.findUnique({
+      where: { id },
+      include: { class: true, section: true, timeSlot: true },
+    });
     if (!existing) {
       throw new AppError('Timetable entry not found.', 404, 'TIMETABLE_ENTRY_NOT_FOUND');
     }
 
     await prisma.timetableEntry.delete({ where: { id } });
+
+    await prisma.timetableAuditLog.create({
+      data: {
+        timetableEntryId: id,
+        action: 'ENTRY_DELETED',
+        academicYearId: existing.academicYearId,
+        classId: existing.classId,
+        sectionId: existing.sectionId,
+        performedByUserId: actorId,
+        previousState: JSON.stringify({
+          dayOfWeek: existing.dayOfWeek,
+          slot: existing.timeSlot?.name,
+          subjectId: existing.subjectId,
+          facultyId: existing.facultyId,
+        }),
+      },
+    });
+
+    await this.notifyTimetableAffectedUsers({
+      sectionId: existing.sectionId,
+      facultyId: existing.facultyId,
+      title: 'Timetable Session Removed',
+      message: `A scheduled session for ${existing.class?.name || 'Class'} (${existing.section?.name || ''}) on ${existing.dayOfWeek} was removed.`,
+    });
 
     await AuditService.log({
       userId: actorId,
@@ -1970,7 +2367,6 @@ export class AcademicService {
 
   static async getExtraClassRequests(filters: {
     academicYearId?: string;
-    departmentId?: string;
     status?: string;
     facultyId?: string;
   }) {
@@ -1978,9 +2374,6 @@ export class AcademicService {
     if (filters.academicYearId) where.academicYearId = filters.academicYearId;
     if (filters.status) where.status = filters.status;
     if (filters.facultyId) where.facultyId = filters.facultyId;
-    if (filters.departmentId) {
-      where.faculty = { departmentId: filters.departmentId };
-    }
 
     return prisma.extraClassRequest.findMany({
       where,
@@ -2179,95 +2572,10 @@ export class AcademicService {
   // ----------------------------------------------------
   // 11. DASHBOARDS
   // ----------------------------------------------------
-  static async getHodDashboard(departmentId: string, academicYearId?: string) {
-    const dept = await prisma.department.findUnique({
-      where: { id: departmentId },
-      include: {
-        hod: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-          },
-        },
-      },
-    });
-
-    if (!dept) {
-      throw new AppError('Department not found.', 404, 'DEPT_NOT_FOUND');
-    }
-
-    // Counts
-    const [facultyCount, studentCount, classesCount, subjectsCount] = await Promise.all([
-      prisma.faculty.count({ where: { departmentId, status: 'ACTIVE' } }),
-      prisma.student.count({ where: { departmentId, status: 'ACTIVE' } }),
-      prisma.class.count({ where: { departmentId } }),
-      prisma.subject.count({ where: { departmentId, status: 'ACTIVE' } }),
-    ]);
-
-    // Faculty members and their leave status
-    const facultyMembers = await prisma.faculty.findMany({
-      where: { departmentId },
-      include: {
-        user: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-            status: true,
-          },
-        },
-      },
-    });
-
-    const activeLeaves = await prisma.facultyLeave.findMany({
-      where: {
-        status: 'APPROVED',
-        user: { facultyProfile: { departmentId } },
-      },
-      include: {
-        user: { select: { firstName: true, lastName: true, email: true } },
-      },
-    });
-
-    const pendingExtraClasses = await prisma.extraClassRequest.findMany({
-      where: {
-        status: 'PENDING',
-        faculty: { departmentId },
-      },
-      include: {
-        class: true,
-        section: true,
-        subject: true,
-        room: true,
-        faculty: { include: { user: true } },
-      },
-    });
-
-    return {
-      department: dept,
-      stats: {
-        facultyCount,
-        studentCount,
-        classesCount,
-        subjectsCount,
-        activeLeavesCount: activeLeaves.length,
-        pendingExtraClassesCount: pendingExtraClasses.length,
-      },
-      facultyMembers,
-      activeLeaves,
-      pendingExtraClasses,
-    };
-  }
-
   static async getFacultyAcademicDashboard(userId: string, academicYearId?: string) {
     const faculty = await prisma.faculty.findUnique({
       where: { userId },
       include: {
-        department: true,
         coordinatorHistories: {
           where: { status: 'ACTIVE' },
           include: {
@@ -2299,7 +2607,7 @@ export class AcademicService {
         },
         orderBy: [
           { dayOfWeek: 'asc' },
-          { timeSlot: { periodNumber: 'asc' } },
+          { timeSlot: { sortOrder: 'asc' } },
         ],
       }),
       prisma.facultySubjectAssignment.findMany({
@@ -2349,7 +2657,7 @@ export class AcademicService {
   }
 
   // ----------------------------------------------------
-  // 12. STUDENTS ADMISSION INTAKE & MANAGEMENT (RETAINED FROM PHASE 3)
+  // 12. STUDENTS ADMISSION INTAKE & LIFECYCLE MANAGEMENT
   // ----------------------------------------------------
   static async admitStudent(
     data: {
@@ -2357,7 +2665,7 @@ export class AcademicService {
       lastName: string;
       email: string;
       phone?: string;
-      whatsAppNumber: string;
+      whatsAppNumber?: string;
       altPhone?: string;
       dateOfBirth?: string;
       gender?: string;
@@ -2368,7 +2676,6 @@ export class AcademicService {
       enrollmentNumber?: string;
       rollNumber?: string;
       academicYearId?: string;
-      departmentId?: string;
       sectionId: string;
       previousSchool?: string;
       previousGrade?: string;
@@ -2386,6 +2693,14 @@ export class AcademicService {
     actorId: string,
     ipAddress?: string
   ) {
+    if (!data.guardian?.phone || data.guardian.phone.trim().length < 6) {
+      throw new AppError(
+        'Mandatory parent/guardian WhatsApp/mobile contact is required for student admission.',
+        400,
+        'GUARDIAN_PHONE_REQUIRED'
+      );
+    }
+
     const existingEmail = await prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
     if (existingEmail) {
       throw new AppError('An account with this email already exists.', 409, 'EMAIL_EXISTS');
@@ -2395,14 +2710,24 @@ export class AcademicService {
       where: { id: data.sectionId },
       include: { class: { include: { academicYear: true } } },
     });
-    if (!section) {
-      throw new AppError('Invalid section ID provided.', 404, 'SECTION_NOT_FOUND');
+    if (!section || !section.isActive || !section.class.isActive) {
+      throw new AppError('Invalid or inactive section selected for admission.', 404, 'SECTION_NOT_FOUND');
     }
 
-    const departmentId = data.departmentId || section.class.departmentId || null;
     const academicYearId = data.academicYearId || section.class.academicYearId;
 
-    const initialPassword = 'Student@Secure2026!';
+    // 1. Atomic permanent 5-digit Campus ID (with 99999 exhaustion guard & alert)
+    const campusId = await generateNextCampusId(actorId);
+
+    // 2. Atomic per-academic-year Enrollment Number (<Prefix><Sequence>)
+    const targetYear = await prisma.academicYear.findUnique({ where: { id: academicYearId } });
+    let finalEnrollmentNumber = data.enrollmentNumber?.trim();
+    if (!finalEnrollmentNumber) {
+      const generated = await generateNextEnrollmentNumber(academicYearId);
+      finalEnrollmentNumber = generated.enrollmentNumber;
+    }
+
+    const initialPassword = crypto.randomBytes(12).toString('base64url') + 'Aa1!';
     const passwordHash = await hashPassword(initialPassword);
 
     const studentRole =
@@ -2410,48 +2735,27 @@ export class AcademicService {
       (await prisma.role.findUnique({ where: { name: 'STUDENT' } }));
 
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Permanent 5-digit Campus ID Sequential Generation (00001, 00002...)
-      const allStudents = await tx.student.findMany({
-        select: { campusId: true },
+      const existingEnr = await tx.student.findFirst({
+        where: { academicYearId, enrollmentNumber: finalEnrollmentNumber },
       });
-      let maxCampusSeq = 0;
-      for (const s of allStudents) {
-        if (s.campusId) {
-          const num = parseInt(s.campusId, 10);
-          if (!isNaN(num) && num > maxCampusSeq) {
-            maxCampusSeq = num;
-          }
-        }
-      }
-      const campusId = String(maxCampusSeq + 1).padStart(5, '0');
-
-      // 2. Academic Year Enrollment Number Generation (<Prefix><Sequence>)
-      const targetYear = await tx.academicYear.findUnique({ where: { id: academicYearId } });
-      let finalEnrollmentNumber = data.enrollmentNumber;
-
-      if (!finalEnrollmentNumber) {
-        const prefix = targetYear?.enrollmentPrefix || '26';
-        const seqLen = targetYear?.enrollmentSeqLength || 4;
-        const currentYearSeq = targetYear?.nextEnrollmentSeq || 1;
-
-        finalEnrollmentNumber = `${prefix}${String(currentYearSeq).padStart(seqLen, '0')}`;
-
-        if (targetYear) {
-          await tx.academicYear.update({
-            where: { id: academicYearId },
-            data: { nextEnrollmentSeq: currentYearSeq + 1 },
-          });
-        }
+      const existingYearEnr = await tx.studentAcademicEnrollment.findUnique({
+        where: {
+          academicYearId_enrollmentNumber: {
+            academicYearId,
+            enrollmentNumber: finalEnrollmentNumber,
+          },
+        },
+      });
+      if (existingEnr || existingYearEnr) {
+        throw new AppError(
+          `Enrollment number '${finalEnrollmentNumber}' is already in use for this academic year.`,
+          409,
+          'ENROLLMENT_NUM_EXISTS'
+        );
       }
 
-      // Check enrollment number uniqueness
-      const existingEnr = await tx.student.findUnique({ where: { enrollmentNumber: finalEnrollmentNumber } });
-      if (existingEnr) {
-        throw new AppError(`Enrollment number '${finalEnrollmentNumber}' is already in use.`, 409, 'ENROLLMENT_NUM_EXISTS');
-      }
-
-      // 3. Admission Number (ADM-YYYY-XXXX or user provided)
-      const finalAdmissionNumber = data.admissionNumber || `ADM-${targetYear?.name?.slice(0, 4) || '2026'}-${campusId}`;
+      const finalAdmissionNumber =
+        data.admissionNumber?.trim() || `ADM-${targetYear?.name?.slice(0, 4) || new Date().getFullYear()}-${campusId}`;
       const existingAdm = await tx.student.findUnique({ where: { admissionNumber: finalAdmissionNumber } });
       if (existingAdm) {
         throw new AppError(`Student with admission number '${finalAdmissionNumber}' already exists.`, 409, 'ADMISSION_NUM_EXISTS');
@@ -2459,17 +2763,16 @@ export class AcademicService {
 
       const username = `std_${finalAdmissionNumber.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 
-      // 4. Create User
       const user = await tx.user.create({
         data: {
           email: data.email.toLowerCase(),
           username,
           passwordHash,
-          firstName: data.firstName,
-          lastName: data.lastName,
-          phone: data.phone || null,
-          whatsAppNumber: data.whatsAppNumber,
-          altPhone: data.altPhone || null,
+          firstName: data.firstName.trim(),
+          lastName: data.lastName.trim(),
+          phone: data.phone?.trim() || null,
+          whatsAppNumber: data.whatsAppNumber?.trim() || null,
+          altPhone: data.altPhone?.trim() || null,
           dob: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
           gender: data.gender || null,
           address: data.address || null,
@@ -2484,23 +2787,20 @@ export class AcademicService {
           data: {
             userId: user.id,
             roleId: studentRole.id,
-            departmentId,
             isPrimary: true,
             assignedBy: actorId,
           },
         });
       }
 
-      // 5. Create Student record with permanent campusId and academic enrollmentNumber
       const student = await tx.student.create({
         data: {
           userId: user.id,
           campusId,
           admissionNumber: finalAdmissionNumber,
-          enrollmentNumber: finalEnrollmentNumber,
+          enrollmentNumber: finalEnrollmentNumber!,
           rollNumber: data.rollNumber || null,
           academicYearId,
-          departmentId,
           sectionId: data.sectionId,
           dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
           gender: data.gender || null,
@@ -2514,36 +2814,42 @@ export class AcademicService {
         },
       });
 
-      // 6. Create Primary Guardian if provided
-      if (data.guardian && data.guardian.fullName) {
-        await tx.guardian.create({
-          data: {
-            studentId: student.id,
-            fullName: data.guardian.fullName,
-            relationship: data.guardian.relationship || 'GUARDIAN',
-            phone: data.guardian.phone || '—',
-            email: data.guardian.email || null,
-            occupation: data.guardian.occupation || null,
-            address: data.guardian.address || null,
-            isPrimary: true,
-          },
-        });
-      }
+      await tx.guardian.create({
+        data: {
+          studentId: student.id,
+          fullName: data.guardian.fullName.trim(),
+          relationship: data.guardian.relationship || 'GUARDIAN',
+          phone: data.guardian.phone.trim(),
+          email: data.guardian.email?.trim() || null,
+          occupation: data.guardian.occupation || null,
+          address: data.guardian.address || null,
+          isPrimary: true,
+        },
+      });
 
-      // Check if actorId exists in user table
+      await tx.studentAcademicEnrollment.create({
+        data: {
+          studentId: student.id,
+          academicYearId,
+          classId: section.classId,
+          sectionId: section.id,
+          enrollmentNumber: finalEnrollmentNumber!,
+          status: 'ACTIVE',
+          remarks: 'Initial Admission Enrollment',
+        },
+      });
+
       const validActor = actorId ? await tx.user.findUnique({ where: { id: actorId }, select: { id: true } }) : null;
 
-      // 7. Initial Enrollment Log
       await tx.studentTransferLog.create({
         data: {
           studentId: student.id,
           toAcademicYearId: academicYearId,
-          toDepartmentId: departmentId,
           toClassId: section.classId,
           toSectionId: section.id,
           toStatus: StudentStatusEnum.ACTIVE,
           transferType: 'PROMOTION',
-          reason: 'Initial enrollment & section allocation.',
+          reason: 'Initial admission & section allocation.',
           transferredByUserId: validActor ? validActor.id : null,
         },
       });
@@ -2569,13 +2875,135 @@ export class AcademicService {
     return result;
   }
 
+  static async updateStudent(
+    studentId: string,
+    data: {
+      firstName?: string;
+      lastName?: string;
+      phone?: string | null;
+      whatsAppNumber?: string | null;
+      altPhone?: string | null;
+      dateOfBirth?: string | null;
+      gender?: string | null;
+      bloodGroup?: string | null;
+      address?: string | null;
+      emergencyContact?: string | null;
+      rollNumber?: string | null;
+    },
+    actorId: string,
+    ipAddress?: string
+  ) {
+    const existing = await prisma.student.findUnique({
+      where: { id: studentId },
+      include: { user: true },
+    });
+    if (!existing) {
+      throw new AppError('Student record not found.', 404, 'STUDENT_NOT_FOUND');
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: {
+          firstName: data.firstName !== undefined ? data.firstName.trim() : existing.user.firstName,
+          lastName: data.lastName !== undefined ? data.lastName.trim() : existing.user.lastName,
+          phone: data.phone !== undefined ? data.phone : existing.user.phone,
+          whatsAppNumber: data.whatsAppNumber !== undefined ? data.whatsAppNumber : existing.user.whatsAppNumber,
+          altPhone: data.altPhone !== undefined ? data.altPhone : existing.user.altPhone,
+          dob: data.dateOfBirth !== undefined ? (data.dateOfBirth ? new Date(data.dateOfBirth) : null) : existing.user.dob,
+          gender: data.gender !== undefined ? data.gender : existing.user.gender,
+          address: data.address !== undefined ? data.address : existing.user.address,
+        },
+      });
+
+      return tx.student.update({
+        where: { id: studentId },
+        data: {
+          dateOfBirth: data.dateOfBirth !== undefined ? (data.dateOfBirth ? new Date(data.dateOfBirth) : null) : existing.dateOfBirth,
+          gender: data.gender !== undefined ? data.gender : existing.gender,
+          bloodGroup: data.bloodGroup !== undefined ? data.bloodGroup : existing.bloodGroup,
+          emergencyContact: data.emergencyContact !== undefined ? data.emergencyContact : existing.emergencyContact,
+          rollNumber: data.rollNumber !== undefined ? data.rollNumber : existing.rollNumber,
+        },
+        include: {
+          user: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, whatsAppNumber: true, altPhone: true, address: true } },
+          section: { include: { class: true } },
+          guardians: true,
+        },
+      });
+    });
+
+    await AuditService.log({
+      userId: actorId,
+      action: 'STUDENT_UPDATED',
+      entityType: 'Student',
+      entityId: studentId,
+      beforeState: { campusId: existing.campusId, firstName: existing.user.firstName, lastName: existing.user.lastName },
+      afterState: data,
+      ipAddress,
+    });
+
+    return updated;
+  }
+
+  static async updateGuardian(
+    studentId: string,
+    guardianId: string,
+    data: {
+      fullName?: string;
+      relationship?: string;
+      phone?: string;
+      email?: string | null;
+      occupation?: string | null;
+      address?: string | null;
+      isPrimary?: boolean;
+    },
+    actorId: string,
+    ipAddress?: string
+  ) {
+    const guardian = await prisma.guardian.findFirst({
+      where: { id: guardianId, studentId },
+    });
+    if (!guardian) {
+      throw new AppError('Guardian record not found for this student.', 404, 'GUARDIAN_NOT_FOUND');
+    }
+
+    if (data.phone !== undefined && data.phone.trim().length < 6) {
+      throw new AppError('Valid parent/guardian WhatsApp/mobile contact is required.', 400, 'INVALID_GUARDIAN_PHONE');
+    }
+
+    const updated = await prisma.guardian.update({
+      where: { id: guardianId },
+      data: {
+        fullName: data.fullName !== undefined ? data.fullName.trim() : guardian.fullName,
+        relationship: data.relationship !== undefined ? data.relationship : guardian.relationship,
+        phone: data.phone !== undefined ? data.phone.trim() : guardian.phone,
+        email: data.email !== undefined ? (data.email?.trim() || null) : guardian.email,
+        occupation: data.occupation !== undefined ? data.occupation : guardian.occupation,
+        address: data.address !== undefined ? data.address : guardian.address,
+        isPrimary: data.isPrimary !== undefined ? data.isPrimary : guardian.isPrimary,
+      },
+    });
+
+    await AuditService.log({
+      userId: actorId,
+      action: 'GUARDIAN_UPDATED',
+      entityType: 'Guardian',
+      entityId: guardianId,
+      beforeState: guardian,
+      afterState: updated,
+      ipAddress,
+    });
+
+    return updated;
+  }
+
   static async getStudents(query: {
     page?: number;
     limit?: number;
     search?: string;
     sectionId?: string;
     classId?: string;
-    departmentId?: string;
     academicYearId?: string;
     status?: string;
   }) {
@@ -2587,26 +3015,36 @@ export class AcademicService {
     if (query.status) where.status = query.status;
     if (query.sectionId) where.sectionId = query.sectionId;
     if (query.classId) where.section = { classId: query.classId };
-    if (query.departmentId) where.departmentId = query.departmentId;
     if (query.academicYearId) where.academicYearId = query.academicYearId;
 
     if (query.search) {
       const s = query.search.trim();
+      const sSafe = s.replace(/[.*+?^${}()|[\]\\]/g, '').trim();
       const sDigits = s.replace(/[^0-9a-zA-Z]/g, '');
       where.OR = [
-        { campusId: { contains: s } },
-        { admissionNumber: { contains: s } },
-        { enrollmentNumber: { contains: s } },
-        { rollNumber: { contains: s } },
-        { user: { firstName: { contains: s } } },
-        { user: { lastName: { contains: s } } },
-        { user: { email: { contains: s } } },
-        { user: { whatsAppNumber: { contains: s } } },
-        { user: { phone: { contains: s } } },
+        { campusId: { contains: sSafe || s } },
+        { admissionNumber: { contains: sSafe || s } },
+        { enrollmentNumber: { contains: sSafe || s } },
+        { rollNumber: { contains: sSafe || s } },
+        { user: { firstName: { contains: sSafe || s } } },
+        { user: { lastName: { contains: sSafe || s } } },
+        { user: { email: { contains: sSafe || s } } },
+        { user: { whatsAppNumber: s } },
+        { user: { phone: s } },
+        ...(sSafe
+          ? [
+              { user: { whatsAppNumber: { contains: sSafe } } },
+              { user: { phone: { contains: sSafe } } },
+              { guardians: { some: { phone: { contains: sSafe } } } },
+              { guardians: { some: { fullName: { contains: sSafe } } } },
+            ]
+          : []),
+        { guardians: { some: { phone: s } } },
         ...(sDigits.length >= 3
           ? [
               { user: { whatsAppNumber: { contains: sDigits } } },
               { user: { phone: { contains: sDigits } } },
+              { guardians: { some: { phone: { contains: sDigits } } } },
             ]
           : []),
       ];
@@ -2627,11 +3065,11 @@ export class AcademicService {
               email: true,
               phone: true,
               whatsAppNumber: true,
+              altPhone: true,
               address: true,
             },
           },
           academicYear: true,
-          department: true,
           section: {
             include: {
               class: true,
@@ -2673,13 +3111,20 @@ export class AcademicService {
           },
         },
         academicYear: true,
-        department: true,
         section: {
           include: {
             class: true,
           },
         },
         guardians: true,
+        academicEnrollments: {
+          include: {
+            academicYear: true,
+            class: true,
+            section: true,
+          },
+          orderBy: { startDate: 'desc' },
+        },
         transferHistory: {
           orderBy: { effectiveDate: 'desc' },
         },
@@ -2693,19 +3138,20 @@ export class AcademicService {
       throw new AppError('Student record not found.', 404, 'STUDENT_NOT_FOUND');
     }
 
-    const [presentCount, lateCount, absentCount] = await Promise.all([
-      prisma.attendance.count({ where: { userId: student.userId, status: 'PRESENT' } }),
-      prisma.attendance.count({ where: { userId: student.userId, status: 'LATE' } }),
-      prisma.attendance.count({ where: { userId: student.userId, status: 'ABSENT' } }),
-    ]);
+    const attRecords = await prisma.studentAttendance.findMany({
+      where: { studentId: student.id },
+      select: { status: true },
+    });
+    const summary = calculateAttendanceSummary(attRecords);
 
     return {
       ...student,
       attendanceSummary: {
-        present: presentCount,
-        late: lateCount,
-        absent: absentCount,
-        totalMarked: presentCount + lateCount + absentCount,
+        present: summary.presentCount,
+        bypass: summary.academicBypassCount,
+        absent: summary.absentCount,
+        totalMarked: summary.totalSessions,
+        attendancePercentage: summary.attendancePercentage,
       },
     };
   }
@@ -2713,7 +3159,6 @@ export class AcademicService {
   static async transferStudent(params: {
     studentId: string;
     toAcademicYearId?: string;
-    toDepartmentId?: string;
     toClassId?: string;
     toSectionId: string;
     transferType: string;
@@ -2730,52 +3175,76 @@ export class AcademicService {
       throw new AppError('Student record not found.', 404, 'STUDENT_NOT_FOUND');
     }
 
+    if ([StudentStatusEnum.LEFT_INSTITUTION, StudentStatusEnum.GRADUATED, StudentStatusEnum.ARCHIVED].includes(student.status as any)) {
+      throw new AppError(
+        `Student status is '${student.status}'. Exited or archived students cannot be enrolled or promoted.`,
+        400,
+        'STUDENT_EXITED'
+      );
+    }
+
     const newSection = await prisma.section.findUnique({
       where: { id: params.toSectionId },
       include: { class: true },
     });
 
-    if (!newSection) {
-      throw new AppError('Destination section not found.', 404, 'SECTION_NOT_FOUND');
+    if (!newSection || !newSection.isActive || !newSection.class.isActive) {
+      throw new AppError('Destination section or class is invalid or inactive.', 404, 'SECTION_NOT_FOUND');
     }
 
     const fromSectionId = student.sectionId;
     const fromClassId = student.section?.classId;
-    const fromDeptId = student.departmentId;
     const fromYearId = student.academicYearId;
 
-    const toDeptId = params.toDepartmentId || newSection.class.departmentId || null;
     const toYearId = params.toAcademicYearId || newSection.class.academicYearId;
 
+    let newEnrollmentNumber = student.enrollmentNumber;
+    if (toYearId && toYearId !== fromYearId) {
+      const gen = await generateNextEnrollmentNumber(toYearId);
+      newEnrollmentNumber = gen.enrollmentNumber;
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
-      let newEnrollmentNumber = student.enrollmentNumber;
+      const prevEnrollment = await tx.studentAcademicEnrollment.findFirst({
+        where: { studentId: student.id, status: 'ACTIVE' },
+        orderBy: { startDate: 'desc' },
+      });
 
-      // If moving to a new academic year (Promotion/Year transfer), issue new academic year enrollment number
-      if (toYearId && toYearId !== fromYearId) {
-        const destYear = await tx.academicYear.findUnique({ where: { id: toYearId } });
-        if (destYear) {
-          const prefix = destYear.enrollmentPrefix || '27';
-          const seqLen = destYear.enrollmentSeqLength || 4;
-          const currentSeq = destYear.nextEnrollmentSeq || 1;
-          newEnrollmentNumber = `${prefix}${String(currentSeq).padStart(seqLen, '0')}`;
-
-          await tx.academicYear.update({
-            where: { id: toYearId },
-            data: { nextEnrollmentSeq: currentSeq + 1 },
-          });
-        }
+      if (prevEnrollment) {
+        await tx.studentAcademicEnrollment.updateMany({
+          where: { studentId: student.id, status: 'ACTIVE' },
+          data: {
+            status: toYearId && toYearId !== fromYearId ? 'PROMOTED' : 'TRANSFERRED',
+            endDate: new Date(),
+          },
+        });
       }
 
+      // Campus ID NEVER changes on promotion or section transfer
       const s = await tx.student.update({
         where: { id: student.id },
         data: {
           sectionId: newSection.id,
-          departmentId: toDeptId,
           academicYearId: toYearId,
           enrollmentNumber: newEnrollmentNumber,
           status: StudentStatusEnum.ACTIVE,
         },
       });
+
+      if (toYearId && newEnrollmentNumber) {
+        await tx.studentAcademicEnrollment.create({
+          data: {
+            studentId: student.id,
+            academicYearId: toYearId,
+            classId: newSection.classId,
+            sectionId: newSection.id,
+            enrollmentNumber: newEnrollmentNumber,
+            status: 'ACTIVE',
+            promotedFromId: prevEnrollment?.id || null,
+            remarks: params.reason,
+          },
+        });
+      }
 
       const validActor = params.actorId ? await tx.user.findUnique({ where: { id: params.actorId }, select: { id: true } }) : null;
 
@@ -2784,8 +3253,6 @@ export class AcademicService {
           studentId: student.id,
           fromAcademicYearId: fromYearId,
           toAcademicYearId: toYearId,
-          fromDepartmentId: fromDeptId,
-          toDepartmentId: toDeptId,
           fromClassId: fromClassId,
           toClassId: newSection.classId,
           fromSectionId,
@@ -2806,8 +3273,8 @@ export class AcademicService {
       action: `STUDENT_${params.transferType || 'TRANSFER'}`,
       entityType: 'Student',
       entityId: student.id,
-      beforeState: { sectionId: fromSectionId, classId: fromClassId },
-      afterState: { sectionId: newSection.id, classId: newSection.classId },
+      beforeState: { sectionId: fromSectionId, classId: fromClassId, academicYearId: fromYearId, enrollmentNumber: student.enrollmentNumber },
+      afterState: { sectionId: newSection.id, classId: newSection.classId, academicYearId: toYearId, enrollmentNumber: newEnrollmentNumber, campusId: student.campusId },
       ipAddress: params.ipAddress,
     });
 
@@ -2837,24 +3304,26 @@ export class AcademicService {
 
     const oldStatus = student.status;
     const newStatus = params.status;
+    const isExited = [
+      StudentStatusEnum.LEFT_INSTITUTION,
+      StudentStatusEnum.GRADUATED,
+      StudentStatusEnum.ARCHIVED,
+    ].includes(newStatus as any);
 
     await prisma.$transaction(async (tx) => {
       await tx.student.update({
         where: { id: student.id },
         data: {
           status: newStatus,
-          sectionId:
-            newStatus === StudentStatusEnum.LEFT_INSTITUTION || newStatus === StudentStatusEnum.GRADUATED
-              ? null
-              : student.sectionId,
+          sectionId: isExited ? null : student.sectionId,
         },
       });
 
-      if (
-        newStatus === StudentStatusEnum.LEFT_INSTITUTION ||
-        newStatus === StudentStatusEnum.INACTIVE ||
-        newStatus === StudentStatusEnum.SUSPENDED
-      ) {
+      if (isExited || newStatus === StudentStatusEnum.INACTIVE || newStatus === StudentStatusEnum.SUSPENDED) {
+        await tx.studentAcademicEnrollment.updateMany({
+          where: { studentId: student.id, status: 'ACTIVE' },
+          data: { status: newStatus, endDate: new Date() },
+        });
         await tx.user.update({
           where: { id: student.userId },
           data: { status: UserStatusEnum.INACTIVE },
@@ -2866,22 +3335,22 @@ export class AcademicService {
         });
       }
 
+      const validActor = params.actorId ? await tx.user.findUnique({ where: { id: params.actorId }, select: { id: true } }) : null;
+
       await tx.studentTransferLog.create({
         data: {
           studentId: student.id,
           fromAcademicYearId: student.academicYearId,
           toAcademicYearId: student.academicYearId,
-          fromDepartmentId: student.departmentId,
-          toDepartmentId: student.departmentId,
           fromClassId: student.section?.classId,
           toClassId: student.section?.classId,
           fromSectionId: student.sectionId,
-          toSectionId: student.sectionId,
+          toSectionId: isExited ? null : student.sectionId,
           fromStatus: oldStatus,
           toStatus: newStatus,
           transferType: StudentTransferTypeEnum.STATUS_CHANGE,
           reason: params.reason || `Status updated from ${oldStatus} to ${newStatus}`,
-          transferredByUserId: params.actorId,
+          transferredByUserId: validActor ? validActor.id : null,
         },
       });
     });
@@ -2934,6 +3403,60 @@ export class AcademicService {
       afterState: { docType: params.docType, title: params.title },
       ipAddress: params.ipAddress,
     });
+
+    return doc;
+  }
+
+  static async getStudentDocumentWithAccessCheck(
+    studentId: string,
+    docId: string,
+    actor: { id: string; email?: string; activeRole: string; roles?: string[] }
+  ) {
+    const doc = await prisma.studentDocument.findFirst({
+      where: { id: docId, studentId },
+      include: {
+        student: {
+          include: {
+            section: true,
+            guardians: true,
+            guardianRelationships: true,
+          },
+        },
+      },
+    });
+    if (!doc) {
+      throw new AppError('Student document not found.', 404, 'DOCUMENT_NOT_FOUND');
+    }
+
+    const roles = actor.roles && actor.roles.length > 0 ? actor.roles : [actor.activeRole];
+    const isAdminOrOffice = roles.includes(UserRoleEnum.SUPER_ADMIN) || roles.includes(UserRoleEnum.OFFICE_ADMIN);
+
+    if (!isAdminOrOffice) {
+      const isSelfStudent = doc.student.userId === actor.id;
+      const isLinkedParent =
+        doc.student.guardianRelationships.some((r) => r.guardianUserId === actor.id) ||
+        (!!actor.email && doc.student.guardians.some((g) => g.email?.toLowerCase() === actor.email?.toLowerCase()));
+
+      let isAssignedFaculty = false;
+      if (roles.includes(UserRoleEnum.FACULTY) && doc.student.sectionId) {
+        const faculty = await prisma.faculty.findUnique({ where: { userId: actor.id }, select: { id: true } });
+        if (faculty) {
+          const [coord, subj] = await Promise.all([
+            prisma.classCoordinatorHistory.findFirst({
+              where: { sectionId: doc.student.sectionId, facultyId: faculty.id, status: 'ACTIVE' },
+            }),
+            prisma.facultySubjectAssignment.findFirst({
+              where: { facultyId: faculty.id, OR: [{ sectionId: doc.student.sectionId }, { classId: doc.student.section?.classId || '' }] },
+            }),
+          ]);
+          isAssignedFaculty = Boolean(coord || subj);
+        }
+      }
+
+      if (!isSelfStudent && !isLinkedParent && !isAssignedFaculty) {
+        throw new AppError('You are not authorized to access this student document.', 403, 'FORBIDDEN_DOCUMENT_ACCESS');
+      }
+    }
 
     return doc;
   }

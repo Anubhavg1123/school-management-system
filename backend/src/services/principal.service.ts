@@ -27,9 +27,8 @@ export class PrincipalService {
     const nonFacultyCount = await prisma.user.count({
       where: { activeRole: 'NON_FACULTY', status: 'ACTIVE' },
     });
-    const hodCount = await prisma.department.count({ where: { hodUserId: { not: null } } });
-    const departmentCount = await prisma.department.count({ where: { status: 'ACTIVE' } });
-    const classCount = await prisma.class.count();
+    const classCount = await prisma.class.count({ where: { isActive: true } });
+    const sectionCount = await prisma.section.count({ where: { isActive: true } });
 
     // 3. Today's Attendance Rates
     const todayStudentAttendances = await prisma.studentAttendance.findMany({
@@ -126,10 +125,10 @@ export class PrincipalService {
       newAdmissions,
       pendingRegistrations,
       facultyCount,
+      totalFaculty: facultyCount,
       nonFacultyCount,
-      hodCount,
-      departmentCount,
       classCount,
+      sectionCount,
       todayStudentAttendancePercent,
       todayFacultyAttendancePercent,
       todayStaffAttendancePercent,
@@ -161,7 +160,7 @@ export class PrincipalService {
     return {
       academic: {
         studentStrength: metrics.totalActiveStudents,
-        departmentStrength: metrics.departmentCount,
+        sectionStrength: metrics.sectionCount,
         classStrength: metrics.classCount,
         studentAttendancePercent: metrics.todayStudentAttendancePercent,
         lowAttendanceCount: metrics.lowAttendanceCount,
@@ -195,27 +194,32 @@ export class PrincipalService {
   }
 
   /**
-   * 3. Department Overview & Comparison
+   * 3. Class & Section Overview (K-10 School Structure)
    */
-  static async getDepartmentOverview() {
-    const departments = await prisma.department.findMany({
+  static async getClassOverview() {
+    const classes = await prisma.class.findMany({
       include: {
-        hod: { select: { firstName: true, lastName: true, email: true } },
-        facultyMembers: { where: { status: 'ACTIVE' } },
-        students: { where: { status: 'ACTIVE' } },
-        classes: true,
+        academicYear: { select: { name: true, isCurrent: true } },
+        sections: {
+          include: {
+            students: { where: { status: 'ACTIVE' }, select: { id: true } },
+          },
+        },
+        facultySubjectAssignments: { where: { status: 'ACTIVE' }, select: { facultyId: true } },
       },
+      orderBy: [{ order: 'asc' }, { name: 'asc' }],
     });
 
-    return departments.map((d) => ({
-      id: d.id,
-      code: d.code,
-      name: d.name,
-      hodName: d.hod ? `${d.hod.firstName} ${d.hod.lastName}` : 'Unassigned',
-      facultyCount: d.facultyMembers.length,
-      studentCount: d.students.length,
-      classCount: d.classes.length,
-      status: d.status,
+    return classes.map((c) => ({
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      academicYear: c.academicYear?.name || 'N/A',
+      isActive: c.isActive,
+      sectionCount: c.sections.length,
+      facultyCount: new Set(c.facultySubjectAssignments.map((f) => f.facultyId)).size,
+      studentCount: c.sections.reduce((acc, s) => acc + s.students.length, 0),
+      status: c.isActive ? 'ACTIVE' : 'INACTIVE',
     }));
   }
 
@@ -300,7 +304,7 @@ export class PrincipalService {
   static async getSystemHealth() {
     let dbStatus = 'HEALTHY';
     try {
-      await prisma.$queryRaw`SELECT 1`;
+      await prisma.$runCommandRaw({ ping: 1 });
     } catch {
       dbStatus = 'DEGRADED';
     }

@@ -1,5 +1,6 @@
 import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
+import { calculateAttendanceSummary } from '../utils/attendance-math';
 
 export interface CreateExamPayload {
   name: string;
@@ -250,12 +251,8 @@ export class ExamService {
     const eligibilities = [];
 
     for (const std of students) {
-      const totalSessions = std.studentAttendances.length;
-      const attendedSessions = std.studentAttendances.filter(
-        (a) => a.status === 'PRESENT' || a.status === 'ACADEMIC_BYPASS'
-      ).length;
-
-      const attendancePercentage = totalSessions > 0 ? Math.round((attendedSessions / totalSessions) * 100) : 100;
+      const attStats = calculateAttendanceSummary(std.studentAttendances);
+      const attendancePercentage = attStats.attendancePercentage;
       const isEligibleByAttendance = attendancePercentage >= thresholdPercent;
 
       const status = isEligibleByAttendance ? 'ELIGIBLE' : 'CONDITIONALLY_ELIGIBLE';

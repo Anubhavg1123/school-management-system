@@ -4,7 +4,6 @@ export interface RealtimeClient {
   id: string;
   userId: string;
   role: string;
-  departmentId?: string | null;
   res: Response;
 }
 
@@ -18,7 +17,6 @@ export class RealtimeService {
     clientId: string,
     userId: string,
     role: string,
-    departmentId: string | null | undefined,
     res: Response
   ) {
     // Send initial SSE handshake headers
@@ -33,7 +31,6 @@ export class RealtimeService {
       id: clientId,
       userId,
       role,
-      departmentId: departmentId || null,
       res,
     };
 
@@ -64,7 +61,6 @@ export class RealtimeService {
     targetFilter?: {
       roles?: string[];
       userIds?: string[];
-      departmentId?: string;
     }
   ): { deliveredCount: number; totalClients: number } {
     let deliveredCount = 0;
@@ -76,9 +72,6 @@ export class RealtimeService {
           continue;
         }
         if (targetFilter.roles && !targetFilter.roles.includes(client.role)) {
-          continue;
-        }
-        if (targetFilter.departmentId && client.departmentId !== targetFilter.departmentId) {
           continue;
         }
       }

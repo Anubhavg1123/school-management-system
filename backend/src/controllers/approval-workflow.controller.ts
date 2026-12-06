@@ -8,7 +8,6 @@ const createApprovalSchema = z.object({
   requestType: z.string().min(1, 'Request type required'),
   entityType: z.string().min(1, 'Entity type required'),
   entityId: z.string().min(1, 'Entity ID required'),
-  targetDepartmentId: z.string().optional(),
   reason: z.string().optional(),
 });
 

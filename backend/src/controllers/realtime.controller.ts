@@ -6,7 +6,7 @@ export class RealtimeController {
   static streamEvents(req: Request, res: Response) {
     const user = (req as any).user;
     const clientId = `client_${user?.id || 'anon'}_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
-    RealtimeService.addClient(clientId, user?.id, user?.activeRole, user?.departmentId, res);
+    RealtimeService.addClient(clientId, user?.id, user?.activeRole, res);
   }
 
   static getStats(req: Request, res: Response) {

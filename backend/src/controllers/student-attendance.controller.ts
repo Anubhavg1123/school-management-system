@@ -98,7 +98,6 @@ export class StudentAttendanceController {
       const classId = req.query.classId as string | undefined;
       const sectionId = req.query.sectionId as string | undefined;
       const facultyId = req.query.facultyId as string | undefined;
-      const departmentId = req.query.departmentId as string | undefined;
       const academicYearId = req.query.academicYearId as string | undefined;
       const status = req.query.status as string | undefined;
 
@@ -107,7 +106,6 @@ export class StudentAttendanceController {
         classId,
         sectionId,
         facultyId,
-        departmentId,
         academicYearId,
         status,
       });
@@ -125,7 +123,6 @@ export class StudentAttendanceController {
       const details = await StudentAttendanceService.getSlotDetails(slotId, {
         id: req.user!.id,
         activeRole: req.user!.activeRole,
-        departmentId: req.user!.departmentId || undefined,
       });
       return sendSuccess(res, details, 200);
     } catch (error) {
@@ -146,7 +143,6 @@ export class StudentAttendanceController {
         {
           id: req.user!.id,
           activeRole: req.user!.activeRole,
-          departmentId: req.user!.departmentId || undefined,
         },
         typeof ipAddress === 'string' ? ipAddress : undefined
       );
@@ -190,7 +186,6 @@ export class StudentAttendanceController {
         },
         req.user!.id,
         req.user!.activeRole,
-        req.user!.departmentId || undefined,
         typeof ipAddress === 'string' ? ipAddress : undefined
       );
 
@@ -215,7 +210,6 @@ export class StudentAttendanceController {
         {
           id: req.user!.id,
           activeRole: req.user!.activeRole,
-          departmentId: req.user!.departmentId || undefined,
         },
         typeof ipAddress === 'string' ? ipAddress : undefined
       );
@@ -289,12 +283,10 @@ export class StudentAttendanceController {
   static async getDailyUserSummary(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const date = req.query.date as string | undefined;
-      const departmentId = req.query.departmentId as string | undefined;
       const role = req.query.role as string | undefined;
 
       const summary = await StudentAttendanceService.getDailyUserAttendanceSummary({
         date,
-        departmentId,
         role,
       });
 

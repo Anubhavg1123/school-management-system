@@ -7,7 +7,6 @@ const app = createApp();
 
 describe('Registration & Multi-Tier Approval Workflow', () => {
   let adminToken: string;
-  let testDeptId: string;
 
   beforeAll(async () => {
     await prisma.user.updateMany({
@@ -22,18 +21,6 @@ describe('Registration & Multi-Tier Approval Workflow', () => {
         password: 'Admin@SecurePassword2026!',
       });
     adminToken = loginRes.body.data.tokens.accessToken;
-
-    // Ensure a test department exists
-    const dept = await prisma.department.upsert({
-      where: { code: 'TEST_CS' },
-      update: {},
-      create: {
-        code: 'TEST_CS',
-        name: 'Computer Science & Engineering',
-        description: 'Test Department',
-      },
-    });
-    testDeptId = dept.id;
   });
 
   it('should prevent unauthenticated access to pending registrations', async () => {
@@ -57,8 +44,7 @@ describe('Registration & Multi-Tier Approval Workflow', () => {
         lastName: 'Turing',
         whatsAppNumber: '+1-555-0188',
         requestedRole: 'FACULTY',
-        departmentId: testDeptId,
-        applicationNotes: 'Professor of Computing',
+        applicationNotes: 'Mathematics & Science Teacher',
       });
 
     expect(regRes.status).toBe(201);
@@ -79,8 +65,8 @@ describe('Registration & Multi-Tier Approval Workflow', () => {
       .post(`/api/registrations/${registrationId}/approve`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        departmentId: testDeptId,
-        designation: 'PROFESSOR',
+        role: 'FACULTY',
+        designation: 'Senior Teacher',
         employeeOrAdmissionCode: `EMP-${Date.now().toString().slice(-4)}`,
       });
 
@@ -99,7 +85,6 @@ describe('Registration & Multi-Tier Approval Workflow', () => {
     expect(loginRes.status).toBe(200);
     expect(loginRes.body.success).toBe(true);
     expect(loginRes.body.data.user.roles).toContain('FACULTY');
-    expect(loginRes.body.data.user.departmentId).toBe(testDeptId);
   });
 
   it('should reject a registration with a mandatory reason', async () => {

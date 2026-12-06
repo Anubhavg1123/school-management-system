@@ -2,7 +2,7 @@ import { apiClient } from './client';
 import { ApiResponse, RegistrationRequest } from '../types';
 
 export const registrationsApi = {
-  getPending: async (params?: { page?: number; limit?: number; roleId?: string; departmentId?: string }) => {
+  getPending: async (params?: { page?: number; limit?: number; roleId?: string }) => {
     const res = await apiClient.get<ApiResponse<RegistrationRequest[]>>('/registrations/pending', { params });
     return res.data;
   },
@@ -27,7 +27,7 @@ export const registrationsApi = {
     return res.data;
   },
 
-  approve: async (id: string, data: { role?: string; departmentId?: string; employeeOrAdmissionCode?: string; designation?: string; reviewerNotes?: string }) => {
+  approve: async (id: string, data: { role?: string; employeeOrAdmissionCode?: string; designation?: string; reviewerNotes?: string }) => {
     const res = await apiClient.post<ApiResponse<{ status: string; userId: string; role?: string }>>(`/registrations/${id}/approve`, data);
     return res.data;
   },

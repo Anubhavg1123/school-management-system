@@ -11,7 +11,6 @@ export interface NoticeItem {
   expiryDate?: string | null;
   targetAudience: string;
   author: string;
-  departmentName?: string | null;
   className?: string | null;
   requireAcknowledgment: boolean;
   isAcknowledged: boolean;
@@ -29,7 +28,7 @@ export const noticeApi = {
     return res.data.data!;
   },
 
-  estimateRecipients: async (params: { targetAudience: string; departmentId?: string; classId?: string; sectionId?: string }): Promise<{ targetAudience: string; estimatedRecipients: number }> => {
+  estimateRecipients: async (params: { targetAudience: string; classId?: string; sectionId?: string }): Promise<{ targetAudience: string; estimatedRecipients: number }> => {
     const res = await api.get<ApiResponse<{ targetAudience: string; estimatedRecipients: number }>>('/notices/recipient-estimate', { params });
     return res.data.data!;
   },

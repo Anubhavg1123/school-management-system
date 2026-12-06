@@ -1,5 +1,6 @@
 import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
+import { calculateAttendanceSummary } from '../utils/attendance-math';
 
 export class GuardianPortalService {
   /**
@@ -8,7 +9,7 @@ export class GuardianPortalService {
   static async getLinkedWards(parentUserId: string) {
     const parentUser = await prisma.user.findUnique({
       where: { id: parentUserId },
-      select: { id: true, email: true, phone: true },
+      select: { id: true, email: true, phone: true, whatsAppNumber: true },
     });
 
     if (!parentUser) {
@@ -30,19 +31,19 @@ export class GuardianPortalService {
                 class: true,
               },
             },
-            department: true,
             academicYear: true,
           },
         },
       },
     });
 
-    // 2. Legacy / implicit relationships in Guardian table by phone or email
+    // 2. Legacy / implicit relationships in Guardian table by phone, WhatsApp, or email
     const implicitGuardians = await prisma.guardian.findMany({
       where: {
         OR: [
           parentUser.email ? { email: parentUser.email } : {},
           parentUser.phone ? { phone: parentUser.phone } : {},
+          parentUser.whatsAppNumber ? { phone: parentUser.whatsAppNumber } : {},
         ].filter((c) => Object.keys(c).length > 0),
       },
       include: {
@@ -54,7 +55,6 @@ export class GuardianPortalService {
                 class: true,
               },
             },
-            department: true,
             academicYear: true,
           },
         },
@@ -144,7 +144,6 @@ export class GuardianPortalService {
             class: true,
           },
         },
-        department: true,
         academicYear: true,
       },
     });
@@ -157,9 +156,10 @@ export class GuardianPortalService {
     const attendances = await prisma.studentAttendance.findMany({
       where: { studentId: activeStudentId },
     });
-    const totalSessions = attendances.length;
-    const presentSessions = attendances.filter((a: any) => a.status === 'PRESENT' || a.status === 'BYPASS_APPROVED').length;
-    const attendancePercentage = totalSessions > 0 ? Math.round((presentSessions / totalSessions) * 100) : 100;
+    const attStats = calculateAttendanceSummary(attendances);
+    const totalSessions = attStats.totalSessions;
+    const presentSessions = attStats.effectivePresentCount;
+    const attendancePercentage = attStats.attendancePercentage;
 
     const institutionSettings = await prisma.institutionSettings.findFirst();
     const requiredThreshold = institutionSettings?.attendanceThresholdPercent || 75;
@@ -183,20 +183,23 @@ export class GuardianPortalService {
       where: { studentId: activeStudentId },
       include: { feeStructure: true },
     });
-    const totalFeePayable = feeAssignments.reduce((acc: number, f: any) => acc + f.finalAmount, 0);
-    const totalFeePaid = feeAssignments.reduce((acc: number, f: any) => acc + f.paidAmount, 0);
-    const totalFeeOutstanding = feeAssignments.reduce((acc: number, f: any) => acc + f.dueAmount, 0);
+    const totalFeePayable = feeAssignments.reduce((acc: number, f: any) => acc + (f.netPayableAmount ?? 0), 0);
+    const totalFeePaid = feeAssignments.reduce((acc: number, f: any) => acc + (f.totalPaidAmount ?? 0), 0);
+    const totalFeeOutstanding = feeAssignments.reduce(
+      (acc: number, f: any) => acc + Math.max(0, (f.netPayableAmount ?? 0) - (f.totalPaidAmount ?? 0)),
+      0
+    );
 
     return {
       wards,
       activeWard: {
         id: student.id,
         fullName: `${student.user.firstName} ${student.user.lastName}`,
+        campusId: student.campusId,
         admissionNumber: student.admissionNumber,
         enrollmentNumber: student.enrollmentNumber,
         class: student.section?.class?.name || 'Unassigned',
         section: student.section?.name || 'Unassigned',
-        department: student.department?.name || 'General',
         attendance: {
           totalSessions,
           presentSessions,

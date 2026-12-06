@@ -11,7 +11,7 @@ router.get('/health', async (req: Request, res: Response) => {
 
   try {
     const dbStart = Date.now();
-    await prisma.$queryRaw`SELECT 1`;
+    await prisma.$runCommandRaw({ ping: 1 });
     dbLatencyMs = Date.now() - dbStart;
   } catch (error) {
     dbStatus = 'DOWN';
@@ -46,7 +46,7 @@ router.get('/health', async (req: Request, res: Response) => {
 // 2. Readiness Probe (Traffic Routing Check)
 router.get('/ready', async (req: Request, res: Response) => {
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await prisma.$runCommandRaw({ ping: 1 });
     return res.status(200).json({ status: 'READY', message: 'Application ready to receive traffic' });
   } catch (error) {
     return res.status(503).json({ status: 'NOT_READY', message: 'Database connection unavailable' });

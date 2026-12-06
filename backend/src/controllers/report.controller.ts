@@ -10,7 +10,6 @@ export class ReportController {
         status: req.query.status as string | undefined,
         classId: req.query.classId as string | undefined,
         sectionId: req.query.sectionId as string | undefined,
-        departmentId: req.query.departmentId as string | undefined,
         academicYearId: req.query.academicYearId as string | undefined,
       };
 
@@ -19,6 +18,7 @@ export class ReportController {
 
       if (format === 'csv') {
         const headers = [
+          'Campus ID',
           'Admission No',
           'Enrollment No',
           'Full Name',
@@ -26,7 +26,6 @@ export class ReportController {
           'WhatsApp',
           'Class',
           'Section',
-          'Department',
           'Status',
           'Admission Date',
         ];
@@ -35,6 +34,7 @@ export class ReportController {
           headers.join(','),
           ...data.rows.map((r) =>
             [
+              `"${r.campusId}"`,
               `"${r.admissionNumber}"`,
               `"${r.enrollmentNumber}"`,
               `"${r.fullName}"`,
@@ -42,7 +42,6 @@ export class ReportController {
               `"${r.whatsAppNumber}"`,
               `"${r.className}"`,
               `"${r.sectionName}"`,
-              `"${r.departmentName}"`,
               `"${r.status}"`,
               `"${r.admissionDate}"`,
             ].join(',')
@@ -64,15 +63,6 @@ export class ReportController {
     try {
       const academicYearId = req.query.academicYearId as string | undefined;
       const data = await ReportService.getClassWiseReport(academicYearId);
-      return sendSuccess(res, data, 200);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  static async getDepartmentWise(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const data = await ReportService.getDepartmentWiseReport();
       return sendSuccess(res, data, 200);
     } catch (error) {
       next(error);

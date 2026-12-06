@@ -10,7 +10,7 @@ vehicleRouter.use(requireAuth);
 
 vehicleRouter.get(
   '/',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.NON_FACULTY, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.NON_FACULTY, UserRoleEnum.FACULTY]),
   (req, res, next) => VehicleController.getVehicles(req, res).catch(next)
 );
 

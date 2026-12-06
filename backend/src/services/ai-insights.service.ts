@@ -5,7 +5,6 @@ export interface NaturalQueryRequest {
   query: string;
   userId: string;
   userRole: string;
-  departmentId?: string | null;
 }
 
 export interface ExplainableInsight {
@@ -50,15 +49,14 @@ export class AiInsightsService {
     }
 
     // 2. Determine Scope based on user's role
-    const isExecutive = ['SUPER_ADMIN', 'PRINCIPAL', 'OFFICE_ADMIN'].includes(req.userRole);
-    const isHod = req.userRole === 'HOD';
+    const isExecutive = ['SUPER_ADMIN', 'OFFICE_ADMIN'].includes(req.userRole);
 
     // 3. Intent Detection & Scoped Query Execution
     if (rawQuery.includes('attendance') && (rawQuery.includes('low') || rawQuery.includes('below') || rawQuery.includes('shortage'))) {
       // Find students with low attendance (< 75%)
       const threshold = 75;
       const slots = await prisma.attendanceSlot.findMany({
-        where: isHod && req.departmentId ? { class: { departmentId: req.departmentId } } : {},
+        where: {},
         include: {
           class: true,
           section: true,

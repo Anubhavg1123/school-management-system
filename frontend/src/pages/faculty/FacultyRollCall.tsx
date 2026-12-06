@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { studentAttendanceApi } from '../../api/studentAttendance';
+import { academicApi } from '../../api/academic';
+import { useAuth } from '../../context/AuthContext';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -23,6 +25,11 @@ import {
 } from 'lucide-react';
 
 export const FacultyRollCall: React.FC = () => {
+  const { user } = useAuth();
+  const isPrincipalOrOffice =
+    user?.activeRole === 'SUPER_ADMIN' || user?.activeRole === 'OFFICE_ADMIN';
+  const [coordinatedSectionIds, setCoordinatedSectionIds] = useState<string[]>([]);
+
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [slots, setSlots] = useState<AttendanceSlot[]>([]);
   const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
@@ -102,6 +109,19 @@ export const FacultyRollCall: React.FC = () => {
       setLoadingDetails(false);
     }
   };
+
+  useEffect(() => {
+    if (!isPrincipalOrOffice && user?.activeRole === 'FACULTY') {
+      academicApi
+        .getFacultyAcademicDashboard()
+        .then((res: any) => {
+          if (res.success && res.data?.coordinatedSections) {
+            setCoordinatedSectionIds(res.data.coordinatedSections.map((c: any) => c.sectionId));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isPrincipalOrOffice, user?.activeRole]);
 
   useEffect(() => {
     loadSlots(selectedDate);
@@ -247,6 +267,8 @@ export const FacultyRollCall: React.FC = () => {
   const presentCount = rosterState.filter((s) => s.status === 'PRESENT' && !s.hasBypass).length;
   const absentCount = rosterState.filter((s) => s.status === 'ABSENT').length;
   const bypassCount = rosterState.filter((s) => s.hasBypass || s.status === 'ACADEMIC_BYPASS').length;
+  const currentSectionId = slotDetails?.slot?.sectionId || slotDetails?.slot?.section?.id || '';
+  const canApplyCoordinatorBypass = isPrincipalOrOffice || (currentSectionId !== '' && coordinatedSectionIds.includes(currentSectionId));
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -472,7 +494,7 @@ export const FacultyRollCall: React.FC = () => {
                       </td>
                       <td className="p-3 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          {!slotDetails.isFinalized && (
+                          {!slotDetails.isFinalized && canApplyCoordinatorBypass && (
                             <Button
                               variant="outline"
                               size="sm"
@@ -555,6 +577,7 @@ export const FacultyRollCall: React.FC = () => {
               <option value="COMPETITION">Competition (Debate / Quiz / Hackathon)</option>
               <option value="OFFICIAL_SCHOOL_ACTIVITY">Official School Activity (NCC / NSS / Campus Duty)</option>
               <option value="OTHER_SCHOOL_APPROVED_ACTIVITY">Other School-Approved Activity</option>
+              <option value="OTHER">Other Official School Reason (min 10 chars explanation)</option>
             </select>
           </div>
 

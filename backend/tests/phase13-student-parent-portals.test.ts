@@ -45,18 +45,12 @@ describe('Phase 13 — Complete Student & Parent/Guardian Portals Test Suite', (
     });
     academicYearId = ay.id;
 
-    const dept = await prisma.department.create({
-      data: {
-        name: `Dept P13 ${timestamp}`,
-        code: `DP13-${timestamp}`,
-      },
-    });
-
     const cls = await prisma.class.create({
       data: {
-        name: `Grade 10 P13 ${timestamp}`,
+        name: `Class 10 P13 ${timestamp}`,
         code: `G10P13-${timestamp}`,
-        departmentId: dept.id,
+        order: 10,
+        educationLevel: 'SECONDARY',
         academicYearId: ay.id,
       },
     });
@@ -75,7 +69,6 @@ describe('Phase 13 — Complete Student & Parent/Guardian Portals Test Suite', (
       data: {
         name: `Mathematics P13 ${timestamp}`,
         code: `MATH13-${timestamp}`,
-        departmentId: dept.id,
       },
     });
     subjectId = subj.id;
@@ -99,10 +92,10 @@ describe('Phase 13 — Complete Student & Parent/Guardian Portals Test Suite', (
     const stdA = await prisma.student.create({
       data: {
         userId: studentAUserId,
+        campusId: `1${timestamp.toString().slice(-4)}`,
         admissionNumber: `ADM-13A-${timestamp}`,
         enrollmentNumber: `ENR-13A-${timestamp}`,
         sectionId: sec.id,
-        departmentId: dept.id,
         academicYearId: ay.id,
         status: 'ACTIVE',
       },
@@ -128,10 +121,10 @@ describe('Phase 13 — Complete Student & Parent/Guardian Portals Test Suite', (
     const stdB = await prisma.student.create({
       data: {
         userId: studentBUserId,
+        campusId: `2${timestamp.toString().slice(-4)}`,
         admissionNumber: `ADM-13B-${timestamp}`,
         enrollmentNumber: `ENR-13B-${timestamp}`,
         sectionId: sec.id,
-        departmentId: dept.id,
         academicYearId: ay.id,
         status: 'ACTIVE',
       },
@@ -322,6 +315,7 @@ describe('Phase 13 — Complete Student & Parent/Guardian Portals Test Suite', (
     const unlinkedStd = await prisma.student.create({
       data: {
         userId: unlinkedUser.id,
+        campusId: `3${Date.now().toString().slice(-4)}`,
         admissionNumber: `ADM-UNLINKED-${Date.now()}`,
         status: 'ACTIVE',
       },

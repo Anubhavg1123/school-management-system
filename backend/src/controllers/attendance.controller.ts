@@ -95,7 +95,6 @@ export class AttendanceController {
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
       const date = req.query.date as string | undefined;
       const status = req.query.status as string | undefined;
-      const departmentId = req.query.departmentId as string | undefined;
       const role = req.query.role as string | undefined;
 
       const result = await AttendanceService.getAttendanceRecords({
@@ -103,7 +102,6 @@ export class AttendanceController {
         limit,
         date,
         status,
-        departmentId,
         role,
       });
 

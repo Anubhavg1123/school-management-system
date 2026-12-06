@@ -13,25 +13,37 @@ export const validateProductionConfig = (): ConfigValidationResult => {
   const isProd = config.nodeEnv === 'production';
 
   // Critical JWT secret checks
-  if (config.jwt.accessSecret.includes('fallback_dev_access_secret')) {
+  if (
+    !config.jwt.accessSecret ||
+    config.jwt.accessSecret.includes('fallback_dev_') ||
+    config.jwt.accessSecret.includes('dev_local_') ||
+    config.jwt.accessSecret.length < 32
+  ) {
     if (isProd) {
-      errors.push('JWT_ACCESS_SECRET is using unsafe default fallback in production environment.');
+      errors.push('JWT_ACCESS_SECRET is missing, too short (<32), or using an unsafe default in production.');
     } else {
-      warnings.push('JWT_ACCESS_SECRET is using default development fallback secret.');
+      warnings.push('JWT_ACCESS_SECRET is using a development secret.');
     }
   }
 
-  if (config.jwt.refreshSecret.includes('fallback_dev_refresh_secret')) {
+  if (
+    !config.jwt.refreshSecret ||
+    config.jwt.refreshSecret.includes('fallback_dev_') ||
+    config.jwt.refreshSecret.includes('dev_local_') ||
+    config.jwt.refreshSecret.length < 32
+  ) {
     if (isProd) {
-      errors.push('JWT_REFRESH_SECRET is using unsafe default fallback in production environment.');
+      errors.push('JWT_REFRESH_SECRET is missing, too short (<32), or using an unsafe default in production.');
     } else {
-      warnings.push('JWT_REFRESH_SECRET is using default development fallback secret.');
+      warnings.push('JWT_REFRESH_SECRET is using a development secret.');
     }
   }
 
-  // Database URL check
+  // MongoDB Atlas Database URL check
   if (!config.databaseUrl) {
     errors.push('DATABASE_URL is not configured.');
+  } else if (!config.databaseUrl.startsWith('mongodb')) {
+    errors.push('DATABASE_URL must be a valid MongoDB connection URI (mongodb:// or mongodb+srv://).');
   }
 
   // CORS configuration

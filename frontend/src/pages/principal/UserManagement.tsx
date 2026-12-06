@@ -1,13 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient as api } from '../../api/client';
 import { assignOperationalRole, suspendUserAccount, activateUserAccount } from '../../api/permission';
-import { academicApi } from '../../api/academic';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
-import { Department } from '../../types';
 import {
   Users,
   Shield,
@@ -24,7 +22,6 @@ import {
 
 export const UserManagement: React.FC = () => {
   const [users, setUsers] = useState<any[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
@@ -35,23 +32,16 @@ export const UserManagement: React.FC = () => {
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [selectedRole, setSelectedRole] = useState('OFFICE_ADMIN');
   const [selectedStaffDesignation, setSelectedStaffDesignation] = useState('OFFICE_SUPPORT');
-  const [selectedDeptId, setSelectedDeptId] = useState('');
   const [selectedCode, setSelectedCode] = useState('');
   const [selectedDesignation, setSelectedDesignation] = useState('');
   const [assignmentReason, setAssignmentReason] = useState('');
   const [isSubmittingRole, setIsSubmittingRole] = useState(false);
 
-  const fetchUsersAndDepts = async () => {
+  const fetchUsers = async () => {
     setLoading(true);
     try {
-      const [usersRes, deptsRes] = await Promise.all([
-        api.get('/users'),
-        academicApi.getDepartments(),
-      ]);
-      setUsers(usersRes.data.data);
-      if (deptsRes.success && deptsRes.data) {
-        setDepartments(deptsRes.data);
-      }
+      const usersRes = await api.get('/users');
+      setUsers(usersRes.data.data || []);
     } catch (err) {
       console.error('Failed to load user management data:', err);
     } finally {
@@ -60,7 +50,7 @@ export const UserManagement: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchUsersAndDepts();
+    fetchUsers();
   }, []);
 
   const openRoleModal = (user: any) => {
@@ -68,7 +58,6 @@ export const UserManagement: React.FC = () => {
     const existingRole = user.userRoles?.[0]?.role?.name || user.activeRole || 'OFFICE_ADMIN';
     setSelectedRole(existingRole === 'SUPER_ADMIN' ? 'OFFICE_ADMIN' : existingRole);
     setSelectedStaffDesignation('OFFICE_SUPPORT');
-    setSelectedDeptId(user.facultyProfile?.departmentId || '');
     setSelectedCode(user.facultyProfile?.employeeCode || user.nonFacultyProfile?.employeeCode || '');
     setSelectedDesignation('');
     setAssignmentReason('');
@@ -86,14 +75,13 @@ export const UserManagement: React.FC = () => {
 
       await assignOperationalRole(selectedUser.id, {
         role: selectedRole,
-        departmentId: selectedDeptId || undefined,
         designation: finalDesignation || undefined,
         employeeOrAdmissionCode: selectedCode || undefined,
         reason: assignmentReason || 'Operational role assigned by Principal',
       });
 
       setIsAssignModalOpen(false);
-      await fetchUsersAndDepts();
+      await fetchUsers();
     } catch (err: any) {
       alert(err.response?.data?.error?.message || 'Role assignment failed.');
     } finally {
@@ -107,14 +95,14 @@ export const UserManagement: React.FC = () => {
       if (!reason) return;
       try {
         await suspendUserAccount(user.id, reason);
-        await fetchUsersAndDepts();
+        await fetchUsers();
       } catch (err: any) {
         alert(err.response?.data?.error?.message || 'Suspension failed.');
       }
     } else {
       try {
         await activateUserAccount(user.id);
-        await fetchUsersAndDepts();
+        await fetchUsers();
       } catch (err: any) {
         alert(err.response?.data?.error?.message || 'Activation failed.');
       }

@@ -2,7 +2,7 @@ import { apiClient } from './client';
 import { ApiResponse, User, AuditLogItem } from '../types';
 
 export const usersApi = {
-  getUsers: async (params?: { page?: number; limit?: number; search?: string; role?: string; status?: string; departmentId?: string; userCategory?: string }) => {
+  getUsers: async (params?: { page?: number; limit?: number; search?: string; role?: string; status?: string; userCategory?: string }) => {
     const res = await apiClient.get<ApiResponse<User[]>>('/users', { params });
     return res.data;
   },
@@ -27,7 +27,7 @@ export const usersApi = {
     return res.data;
   },
 
-  assignRoles: async (id: string, roles: Array<{ roleName: string; departmentId?: string; isPrimary?: boolean }>) => {
+  assignRoles: async (id: string, roles: Array<{ roleName: string; isPrimary?: boolean }>) => {
     const res = await apiClient.post<ApiResponse<User>>(`/users/${id}/roles`, { roles });
     return res.data;
   },

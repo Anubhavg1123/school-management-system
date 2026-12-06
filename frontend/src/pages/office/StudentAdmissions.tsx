@@ -13,7 +13,6 @@ import {
   Student,
   ClassItem,
   SectionItem,
-  Department,
   AcademicYear,
   StudentStatusEnum,
   StudentTransferTypeEnum,
@@ -38,12 +37,12 @@ import {
   ShieldAlert,
   Wallet,
   Receipt as ReceiptIcon,
+  Edit,
 } from 'lucide-react';
 
 export const StudentAdmissions: React.FC = () => {
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
   const [years, setYears] = useState<AcademicYear[]>([]);
   const [sections, setSections] = useState<SectionItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -52,7 +51,6 @@ export const StudentAdmissions: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedSectionId, setSelectedSectionId] = useState('');
-  const [selectedDeptId, setSelectedDeptId] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -64,6 +62,30 @@ export const StudentAdmissions: React.FC = () => {
   const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [isStatusOpen, setIsStatusOpen] = useState(false);
   const [isDocUploadOpen, setIsDocUploadOpen] = useState(false);
+  const [isEditStudentOpen, setIsEditStudentOpen] = useState(false);
+  const [editStudentForm, setEditStudentForm] = useState({
+    firstName: '',
+    lastName: '',
+    phone: '',
+    whatsAppNumber: '',
+    altPhone: '',
+    dateOfBirth: '',
+    gender: 'MALE',
+    bloodGroup: 'O_POSITIVE',
+    address: '',
+    emergencyContact: '',
+    rollNumber: '',
+  });
+  const [isEditGuardianOpen, setIsEditGuardianOpen] = useState(false);
+  const [editingGuardianId, setEditingGuardianId] = useState('');
+  const [editGuardianForm, setEditGuardianForm] = useState({
+    fullName: '',
+    relationship: 'FATHER',
+    phone: '',
+    email: '',
+    occupation: '',
+    address: '',
+  });
 
   // Selected Student & Active Tabs
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
@@ -84,11 +106,10 @@ export const StudentAdmissions: React.FC = () => {
     bloodGroup: 'O_POSITIVE',
     address: '',
     emergencyContact: '',
-    admissionNumber: `ADM-${Date.now().toString().slice(-4)}`,
-    enrollmentNumber: `ENR-${Date.now().toString().slice(-4)}`,
+    admissionNumber: '',
+    enrollmentNumber: '',
     rollNumber: '',
     academicYearId: '',
-    departmentId: '',
     classId: '',
     sectionId: '',
     previousSchool: '',
@@ -108,7 +129,6 @@ export const StudentAdmissions: React.FC = () => {
   const [transferForm, setTransferForm] = useState({
     toClassId: '',
     toSectionId: '',
-    toDepartmentId: '',
     toAcademicYearId: '',
     transferType: 'SECTION_TRANSFER',
     reason: '',
@@ -133,14 +153,12 @@ export const StudentAdmissions: React.FC = () => {
   // Load Reference Hierarchy Data
   const loadReferenceData = async () => {
     try {
-      const [classesRes, deptsRes, yearsRes] = await Promise.all([
+      const [classesRes, yearsRes] = await Promise.all([
         academicApi.getClasses(),
-        academicApi.getDepartments(),
         academicApi.getYears(),
       ]);
 
       if (classesRes.success && classesRes.data) setClasses(classesRes.data);
-      if (deptsRes.success && deptsRes.data) setDepartments(deptsRes.data);
       if (yearsRes.success && yearsRes.data) setYears(yearsRes.data);
     } catch (err) {
       console.error('Failed to load academic hierarchies', err);
@@ -157,7 +175,6 @@ export const StudentAdmissions: React.FC = () => {
         search: search || undefined,
         classId: selectedClassId || undefined,
         sectionId: selectedSectionId || undefined,
-        departmentId: selectedDeptId || undefined,
         status: selectedStatus || undefined,
       });
 
@@ -182,7 +199,7 @@ export const StudentAdmissions: React.FC = () => {
 
   useEffect(() => {
     loadStudents(1);
-  }, [selectedClassId, selectedSectionId, selectedDeptId, selectedStatus]);
+  }, [selectedClassId, selectedSectionId, selectedStatus]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -196,7 +213,6 @@ export const StudentAdmissions: React.FC = () => {
       ...admissionForm,
       classId,
       sectionId: '',
-      departmentId: selectedClass?.departmentId || '',
       academicYearId: selectedClass?.academicYearId || '',
     });
     setSections(selectedClass?.sections || []);
@@ -207,7 +223,14 @@ export const StudentAdmissions: React.FC = () => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      await academicApi.admitStudent(admissionForm);
+      const payload = {
+        ...admissionForm,
+        admissionNumber: admissionForm.admissionNumber.trim() || undefined,
+        enrollmentNumber: admissionForm.enrollmentNumber.trim() || undefined,
+        whatsAppNumber: admissionForm.whatsAppNumber.trim() || undefined,
+        phone: admissionForm.phone.trim() || undefined,
+      };
+      await academicApi.admitStudent(payload);
       setIsAdmitOpen(false);
       setAdmissionForm({
         firstName: '',
@@ -221,11 +244,10 @@ export const StudentAdmissions: React.FC = () => {
         bloodGroup: 'O_POSITIVE',
         address: '',
         emergencyContact: '',
-        admissionNumber: `ADM-${Date.now().toString().slice(-4)}`,
-        enrollmentNumber: `ENR-${Date.now().toString().slice(-4)}`,
+        admissionNumber: '',
+        enrollmentNumber: '',
         rollNumber: '',
         academicYearId: '',
-        departmentId: '',
         classId: '',
         sectionId: '',
         previousSchool: '',
@@ -275,13 +297,101 @@ export const StudentAdmissions: React.FC = () => {
     }
   };
 
+  // Open Edit Student Modal
+  const openEditStudentModal = (s: Student) => {
+    setSelectedStudent(s);
+    setEditStudentForm({
+      firstName: s.user.firstName,
+      lastName: s.user.lastName,
+      phone: s.user.phone || '',
+      whatsAppNumber: s.user.whatsAppNumber || '',
+      altPhone: s.user.altPhone || '',
+      dateOfBirth: s.dateOfBirth ? s.dateOfBirth.slice(0, 10) : '',
+      gender: s.gender || 'MALE',
+      bloodGroup: s.bloodGroup || 'O_POSITIVE',
+      address: s.user.address || '',
+      emergencyContact: s.emergencyContact || '',
+      rollNumber: s.rollNumber || '',
+    });
+    setIsEditStudentOpen(true);
+  };
+
+  const handleEditStudentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedStudent) return;
+    setIsSubmitting(true);
+    try {
+      await academicApi.updateStudent(selectedStudent.id, {
+        firstName: editStudentForm.firstName.trim(),
+        lastName: editStudentForm.lastName.trim(),
+        phone: editStudentForm.phone.trim() || null,
+        whatsAppNumber: editStudentForm.whatsAppNumber.trim() || null,
+        altPhone: editStudentForm.altPhone.trim() || null,
+        dateOfBirth: editStudentForm.dateOfBirth || null,
+        gender: editStudentForm.gender || null,
+        bloodGroup: editStudentForm.bloodGroup || null,
+        address: editStudentForm.address.trim() || null,
+        emergencyContact: editStudentForm.emergencyContact.trim() || null,
+        rollNumber: editStudentForm.rollNumber.trim() || null,
+      });
+      setIsEditStudentOpen(false);
+      await loadStudents(currentPage);
+      if (isProfileOpen) {
+        const refreshed = await academicApi.getStudentById(selectedStudent.id);
+        if (refreshed.success && refreshed.data) setSelectedStudent(refreshed.data);
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.error?.message || 'Failed to update student profile.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const openEditGuardianModal = (g: NonNullable<Student['guardians']>[number]) => {
+    setEditingGuardianId(g.id);
+    setEditGuardianForm({
+      fullName: g.fullName,
+      relationship: g.relationship,
+      phone: g.phone,
+      email: g.email || '',
+      occupation: g.occupation || '',
+      address: g.address || '',
+    });
+    setIsEditGuardianOpen(true);
+  };
+
+  const handleEditGuardianSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedStudent || !editingGuardianId) return;
+    setIsSubmitting(true);
+    try {
+      await academicApi.updateGuardian(selectedStudent.id, editingGuardianId, {
+        fullName: editGuardianForm.fullName.trim(),
+        relationship: editGuardianForm.relationship,
+        phone: editGuardianForm.phone.trim(),
+        email: editGuardianForm.email.trim() || null,
+        occupation: editGuardianForm.occupation.trim() || null,
+        address: editGuardianForm.address.trim() || null,
+      });
+      setIsEditGuardianOpen(false);
+      const refreshed = await academicApi.getStudentById(selectedStudent.id);
+      if (refreshed.success && refreshed.data) setSelectedStudent(refreshed.data);
+      await loadStudents(currentPage);
+    } catch (err: any) {
+      alert(err.response?.data?.error?.message || 'Failed to update guardian record.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   // Open Transfer Modal
   const openTransferModal = (s: Student) => {
     setSelectedStudent(s);
+    const cls = classes.find((c) => c.id === s.section?.class.id);
+    setSections(cls?.sections || []);
     setTransferForm({
       toClassId: s.section?.class.id || '',
       toSectionId: s.sectionId || '',
-      toDepartmentId: s.departmentId || '',
       toAcademicYearId: s.academicYearId || '',
       transferType: 'SECTION_TRANSFER',
       reason: '',
@@ -520,6 +630,15 @@ export const StudentAdmissions: React.FC = () => {
                         <Button
                           variant="ghost"
                           size="sm"
+                          title="Edit Student Details"
+                          onClick={() => openEditStudentModal(s)}
+                        >
+                          <Edit className="w-3.5 h-3.5 text-indigo-600" />
+                        </Button>
+
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           title="Transfer / Promote Class"
                           onClick={() => openTransferModal(s)}
                         >
@@ -601,11 +720,10 @@ export const StudentAdmissions: React.FC = () => {
               onChange={(e) => setAdmissionForm({ ...admissionForm, email: e.target.value })}
             />
             <Input
-              label="Mandatory WhatsApp Contact *"
-              required
+              label="Student Mobile / WhatsApp (Optional)"
               value={admissionForm.whatsAppNumber}
               onChange={(e) => setAdmissionForm({ ...admissionForm, whatsAppNumber: e.target.value })}
-              placeholder="+1-555-0100"
+              placeholder="Optional for student (Guardian WhatsApp below is required)"
             />
           </div>
 
@@ -685,7 +803,7 @@ export const StudentAdmissions: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="Guardian Phone *"
+              label="Guardian WhatsApp / Mobile (Mandatory) *"
               required
               value={admissionForm.guardian.phone}
               onChange={(e) =>
@@ -694,6 +812,7 @@ export const StudentAdmissions: React.FC = () => {
                   guardian: { ...admissionForm.guardian, phone: e.target.value },
                 })
               }
+              placeholder="+91 98765 43210"
             />
             <Input
               label="Guardian Email"
@@ -715,15 +834,16 @@ export const StudentAdmissions: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="Admission Number *"
-              required
+              label="Admission Number (Optional)"
               value={admissionForm.admissionNumber}
               onChange={(e) => setAdmissionForm({ ...admissionForm, admissionNumber: e.target.value })}
+              placeholder="Auto-generated if left blank"
             />
             <Input
-              label="Enrollment Number"
+              label="Year Enrollment # (Optional Override)"
               value={admissionForm.enrollmentNumber}
               onChange={(e) => setAdmissionForm({ ...admissionForm, enrollmentNumber: e.target.value })}
+              placeholder="Auto-generated from Year Prefix (e.g. 260001)"
             />
           </div>
 
@@ -752,7 +872,7 @@ export const StudentAdmissions: React.FC = () => {
 
           <div className="grid grid-cols-3 gap-3">
             <Input
-              label="Previous School / College"
+              label="Previous School"
               value={admissionForm.previousSchool}
               onChange={(e) => setAdmissionForm({ ...admissionForm, previousSchool: e.target.value })}
             />
@@ -997,18 +1117,30 @@ export const StudentAdmissions: React.FC = () => {
                   </div>
                 </div>
 
-                <h4 className="font-bold text-slate-800 mt-3">Primary Guardian Records</h4>
+                <div className="flex justify-between items-center mt-3">
+                  <h4 className="font-bold text-slate-800">Primary Guardian Records</h4>
+                  {selectedStudent && (
+                    <Button variant="outline" size="sm" onClick={() => openEditStudentModal(selectedStudent)}>
+                      Edit Student Profile
+                    </Button>
+                  )}
+                </div>
                 {selectedStudent?.guardians && selectedStudent.guardians.length > 0 ? (
                   <div className="divide-y divide-slate-100 bg-slate-50 p-3 rounded-lg">
                     {selectedStudent.guardians.map((g) => (
-                      <div key={g.id} className="py-1.5 flex justify-between items-center">
+                      <div key={g.id} className="py-1.5 flex justify-between items-center gap-2">
                         <div>
                           <p className="font-bold text-slate-800">{g.fullName} ({g.relationship})</p>
                           <p className="text-slate-500">{g.occupation || 'Occupation unlisted'}</p>
                         </div>
-                        <div className="text-right">
-                          <p className="font-mono text-emerald-700 font-semibold">{g.phone}</p>
-                          <p className="text-slate-400 text-[10px]">{g.email || '—'}</p>
+                        <div className="flex items-center gap-3">
+                          <div className="text-right">
+                            <p className="font-mono text-emerald-700 font-semibold">{g.phone}</p>
+                            <p className="text-slate-400 text-[10px]">{g.email || '—'}</p>
+                          </div>
+                          <Button variant="ghost" size="sm" onClick={() => openEditGuardianModal(g)} title="Edit Guardian">
+                            <Edit className="w-3.5 h-3.5 text-indigo-600" />
+                          </Button>
                         </div>
                       </div>
                     ))}
@@ -1023,6 +1155,14 @@ export const StudentAdmissions: React.FC = () => {
               <div className="space-y-3 pt-2">
                 <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg">
                   <div>
+                    <span className="text-slate-400">Permanent 5-Digit Campus ID:</span>
+                    <p className="font-mono font-bold text-indigo-700">{selectedStudent?.campusId || '—'}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Current Year Enrollment #:</span>
+                    <p className="font-mono font-bold text-slate-800">{selectedStudent?.enrollmentNumber || '—'}</p>
+                  </div>
+                  <div>
                     <span className="text-slate-400">Enrolled Class:</span>
                     <p className="font-bold text-slate-800">{selectedStudent?.section?.class.name || 'Unassigned'}</p>
                   </div>
@@ -1035,37 +1175,58 @@ export const StudentAdmissions: React.FC = () => {
                     <p className="font-semibold text-slate-800">{selectedStudent?.academicYear?.name || '—'}</p>
                   </div>
                   <div>
-                    <span className="text-slate-400">Department Scope:</span>
-                    <p className="font-semibold text-slate-800">{selectedStudent?.department?.name || 'General'}</p>
-                  </div>
-                  <div>
                     <span className="text-slate-400">Admission Date:</span>
                     <p className="font-semibold text-slate-800">
                       {selectedStudent?.admissionDate ? new Date(selectedStudent.admissionDate).toLocaleDateString() : '—'}
                     </p>
                   </div>
                   <div>
-                    <span className="text-slate-400">Previous Institution:</span>
+                    <span className="text-slate-400">Previous School:</span>
                     <p className="font-semibold text-slate-800">{selectedStudent?.previousSchool || '—'}</p>
                   </div>
                 </div>
+
+                {selectedStudent?.academicEnrollments && selectedStudent.academicEnrollments.length > 0 && (
+                  <div className="bg-slate-50 p-3 rounded-lg space-y-1.5">
+                    <span className="text-[11px] font-bold text-slate-600 uppercase">Historical Academic Year Enrollments</span>
+                    <div className="divide-y divide-slate-200">
+                      {selectedStudent.academicEnrollments.map((enr) => (
+                        <div key={enr.id} className="py-1.5 flex items-center justify-between">
+                          <div>
+                            <span className="font-semibold text-slate-800">{enr.academicYear?.name || 'Year'}</span>
+                            <span className="mx-1.5 text-slate-400">•</span>
+                            <span className="text-slate-700">{enr.class?.name} {enr.section?.name ? `(${enr.section.name})` : ''}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-indigo-700">{enr.enrollmentNumber}</span>
+                            <Badge variant={enr.status === 'ACTIVE' ? 'success' : 'secondary'}>{enr.status}</Badge>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             {profileTab === 'attendance' && (
               <div className="space-y-3 pt-2">
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-4 gap-3">
                   <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-xl text-center">
-                    <span className="text-emerald-700 font-semibold text-[10px] uppercase">Days Present</span>
+                    <span className="text-emerald-700 font-semibold text-[10px] uppercase">Present</span>
                     <h4 className="text-xl font-bold text-emerald-800">{selectedStudent?.attendanceSummary?.present || 0}</h4>
                   </div>
-                  <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl text-center">
-                    <span className="text-amber-700 font-semibold text-[10px] uppercase">Late Arrivals</span>
-                    <h4 className="text-xl font-bold text-amber-800">{selectedStudent?.attendanceSummary?.late || 0}</h4>
+                  <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl text-center">
+                    <span className="text-indigo-700 font-semibold text-[10px] uppercase">Activity Bypass</span>
+                    <h4 className="text-xl font-bold text-indigo-800">{selectedStudent?.attendanceSummary?.bypass || 0}</h4>
                   </div>
                   <div className="p-3 bg-rose-50 border border-rose-100 rounded-xl text-center">
                     <span className="text-rose-700 font-semibold text-[10px] uppercase">Absences</span>
                     <h4 className="text-xl font-bold text-rose-800">{selectedStudent?.attendanceSummary?.absent || 0}</h4>
+                  </div>
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-center">
+                    <span className="text-slate-600 font-semibold text-[10px] uppercase">Attendance %</span>
+                    <h4 className="text-xl font-bold text-slate-900">{selectedStudent?.attendanceSummary?.attendancePercentage ?? 100}%</h4>
                   </div>
                 </div>
               </div>
@@ -1118,14 +1279,22 @@ export const StudentAdmissions: React.FC = () => {
                           <p className="font-bold text-slate-800">{d.title}</p>
                           <p className="text-[10px] text-slate-400 font-mono">{d.docType.replace(/_/g, ' ')}</p>
                         </div>
-                        <a
-                          href={d.fileUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await academicApi.downloadDocument(selectedStudent!.id, d.id);
+                              if (res.success && res.data?.fileUrl) {
+                                window.open(res.data.fileUrl, '_blank', 'noopener,noreferrer');
+                              }
+                            } catch (err: any) {
+                              alert(err.response?.data?.error?.message || 'Document access denied.');
+                            }
+                          }}
                           className="text-brand-600 font-semibold hover:underline"
                         >
-                          View File
-                        </a>
+                          Verify & View File
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -1151,9 +1320,8 @@ export const StudentAdmissions: React.FC = () => {
             onChange={(e) => setTransferForm({ ...transferForm, transferType: e.target.value })}
             options={[
               { value: 'SECTION_TRANSFER', label: 'Section Transfer (Within Same Class)' },
-              { value: 'CLASS_TRANSFER', label: 'Class / Stream Transfer' },
-              { value: 'PROMOTION', label: 'Academic Year Promotion' },
-              { value: 'DEPT_TRANSFER', label: 'Department / Major Transfer' },
+              { value: 'CLASS_TRANSFER', label: 'Class Change' },
+              { value: 'PROMOTION', label: 'Academic Year Promotion (Preserves Campus ID)' },
             ]}
           />
 
@@ -1168,7 +1336,6 @@ export const StudentAdmissions: React.FC = () => {
                   ...transferForm,
                   toClassId: e.target.value,
                   toSectionId: '',
-                  toDepartmentId: targetClass?.departmentId || '',
                   toAcademicYearId: targetClass?.academicYearId || '',
                 });
                 setSections(targetClass?.sections || []);
@@ -1226,10 +1393,12 @@ export const StudentAdmissions: React.FC = () => {
             onChange={(e) => setStatusForm({ ...statusForm, status: e.target.value })}
             options={[
               { value: 'ACTIVE', label: 'Active (Enrolled)' },
-              { value: 'LEFT_INSTITUTION', label: 'Left Institution (TC Issued / Transferred Out)' },
-              { value: 'GRADUATED', label: 'Graduated (Course Completed)' },
+              { value: 'TRANSFERRED', label: 'Transferred' },
+              { value: 'LEFT_INSTITUTION', label: 'Left Institution (TC Issued)' },
+              { value: 'GRADUATED', label: 'Graduated (Class 10 Completed)' },
               { value: 'SUSPENDED', label: 'Suspended (Disciplinary Action)' },
               { value: 'INACTIVE', label: 'Inactive (Administrative Hold)' },
+              { value: 'ARCHIVED', label: 'Archived (Historical Record Only)' },
             ]}
           />
 
@@ -1311,6 +1480,138 @@ export const StudentAdmissions: React.FC = () => {
             </Button>
             <Button variant="primary" type="submit" isLoading={isSubmitting}>
               Attach Document
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* EDIT STUDENT MODAL */}
+      <Modal
+        isOpen={isEditStudentOpen}
+        onClose={() => setIsEditStudentOpen(false)}
+        title={`Edit Student Details (Campus ID: ${selectedStudent?.campusId || '—'})`}
+      >
+        <form onSubmit={handleEditStudentSubmit} className="space-y-3 text-xs">
+          <div className="p-2.5 bg-blue-50 border border-blue-100 rounded-lg text-blue-800">
+            Campus ID <strong>{selectedStudent?.campusId}</strong> and Enrollment Number <strong>{selectedStudent?.enrollmentNumber || '—'}</strong> are permanent system identifiers and cannot be manually altered.
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="First Name *"
+              required
+              value={editStudentForm.firstName}
+              onChange={(e) => setEditStudentForm({ ...editStudentForm, firstName: e.target.value })}
+            />
+            <Input
+              label="Last Name *"
+              required
+              value={editStudentForm.lastName}
+              onChange={(e) => setEditStudentForm({ ...editStudentForm, lastName: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Student Mobile (Optional)"
+              value={editStudentForm.phone}
+              onChange={(e) => setEditStudentForm({ ...editStudentForm, phone: e.target.value })}
+            />
+            <Input
+              label="Student WhatsApp (Optional)"
+              value={editStudentForm.whatsAppNumber}
+              onChange={(e) => setEditStudentForm({ ...editStudentForm, whatsAppNumber: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Date of Birth"
+              type="date"
+              value={editStudentForm.dateOfBirth}
+              onChange={(e) => setEditStudentForm({ ...editStudentForm, dateOfBirth: e.target.value })}
+            />
+            <Input
+              label="Roll Number"
+              value={editStudentForm.rollNumber}
+              onChange={(e) => setEditStudentForm({ ...editStudentForm, rollNumber: e.target.value })}
+            />
+          </div>
+          <Input
+            label="Emergency Contact"
+            value={editStudentForm.emergencyContact}
+            onChange={(e) => setEditStudentForm({ ...editStudentForm, emergencyContact: e.target.value })}
+          />
+          <Input
+            label="Residential Address"
+            value={editStudentForm.address}
+            onChange={(e) => setEditStudentForm({ ...editStudentForm, address: e.target.value })}
+          />
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" type="button" onClick={() => setIsEditStudentOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" isLoading={isSubmitting}>
+              Save Student Changes
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* EDIT GUARDIAN MODAL */}
+      <Modal
+        isOpen={isEditGuardianOpen}
+        onClose={() => setIsEditGuardianOpen(false)}
+        title="Update Parent / Guardian Details"
+      >
+        <form onSubmit={handleEditGuardianSubmit} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Guardian Full Name *"
+              required
+              value={editGuardianForm.fullName}
+              onChange={(e) => setEditGuardianForm({ ...editGuardianForm, fullName: e.target.value })}
+            />
+            <Select
+              label="Relationship *"
+              value={editGuardianForm.relationship}
+              onChange={(e) => setEditGuardianForm({ ...editGuardianForm, relationship: e.target.value })}
+              options={[
+                { value: 'FATHER', label: 'Father' },
+                { value: 'MOTHER', label: 'Mother' },
+                { value: 'LEGAL_GUARDIAN', label: 'Legal Guardian' },
+              ]}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Guardian WhatsApp / Mobile (Mandatory) *"
+              required
+              value={editGuardianForm.phone}
+              onChange={(e) => setEditGuardianForm({ ...editGuardianForm, phone: e.target.value })}
+            />
+            <Input
+              label="Guardian Email"
+              type="email"
+              value={editGuardianForm.email}
+              onChange={(e) => setEditGuardianForm({ ...editGuardianForm, email: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Occupation"
+              value={editGuardianForm.occupation}
+              onChange={(e) => setEditGuardianForm({ ...editGuardianForm, occupation: e.target.value })}
+            />
+            <Input
+              label="Address"
+              value={editGuardianForm.address}
+              onChange={(e) => setEditGuardianForm({ ...editGuardianForm, address: e.target.value })}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" type="button" onClick={() => setIsEditGuardianOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" isLoading={isSubmitting}>
+              Save Guardian Details
             </Button>
           </div>
         </form>

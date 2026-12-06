@@ -38,7 +38,7 @@ describe('Phase 14 — Complete Production Hardening, Security, Backup & Deploym
 
     let adminRole = await prisma.role.findUnique({ where: { name: 'SUPER_ADMIN' } });
     if (!adminRole) {
-      adminRole = await prisma.role.create({ data: { name: 'SUPER_ADMIN', description: 'Super Admin' } });
+      adminRole = await prisma.role.create({ data: { name: 'SUPER_ADMIN', displayName: 'Super Admin', description: 'Super Admin' } });
     }
     await prisma.userRole.create({
       data: { userId: adminUser.id, roleId: adminRole.id, isPrimary: true },
@@ -61,7 +61,7 @@ describe('Phase 14 — Complete Production Hardening, Security, Backup & Deploym
 
     let studentRole = await prisma.role.findUnique({ where: { name: 'STUDENT' } });
     if (!studentRole) {
-      studentRole = await prisma.role.create({ data: { name: 'STUDENT', description: 'Student' } });
+      studentRole = await prisma.role.create({ data: { name: 'STUDENT', displayName: 'Student', description: 'Student' } });
     }
     await prisma.userRole.create({
       data: { userId: studentUser.id, roleId: studentRole.id, isPrimary: true },
@@ -76,18 +76,12 @@ describe('Phase 14 — Complete Production Hardening, Security, Backup & Deploym
       },
     });
 
-    const dept = await prisma.department.create({
-      data: {
-        name: `Engineering P14 ${timestamp}`,
-        code: `ENG14-${timestamp}`,
-      },
-    });
-
     const cls = await prisma.class.create({
       data: {
-        name: `Grade 11 P14 ${timestamp}`,
-        code: `G11P14-${timestamp}`,
-        departmentId: dept.id,
+        name: `Class 10 P14 ${timestamp}`,
+        code: `C10P14-${timestamp}`,
+        order: 10,
+        educationLevel: 'SECONDARY',
         academicYearId: ay.id,
       },
     });
@@ -102,6 +96,7 @@ describe('Phase 14 — Complete Production Hardening, Security, Backup & Deploym
     const std = await prisma.student.create({
       data: {
         userId: studentUser.id,
+        campusId: `7${timestamp.toString().slice(-4)}`,
         admissionNumber: `ADM-P14-${timestamp}`,
         sectionId: sec.id,
         academicYearId: ay.id,
@@ -206,8 +201,8 @@ describe('Phase 14 — Complete Production Hardening, Security, Backup & Deploym
   });
 
   // 6. Database Backup & Restore Verification
-  it('11. Database backup script should create timestamped copy with valid SHA-256 hash', () => {
-    const backupRes = createDatabaseBackup();
+  it('11. Database backup script should create timestamped copy with valid SHA-256 hash', async () => {
+    const backupRes = await createDatabaseBackup();
     expect(backupRes.success).toBe(true);
     expect(backupRes.backupPath).toBeDefined();
     expect(backupRes.checksum).toHaveLength(64); // SHA-256 length

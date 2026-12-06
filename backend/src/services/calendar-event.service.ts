@@ -14,7 +14,6 @@ export class CalendarEventService {
     isHoliday?: boolean;
     allDay?: boolean;
     targetRoles?: string;
-    departmentId?: string;
     classId?: string;
     venue?: string;
     organizerUserId?: string;
@@ -37,7 +36,6 @@ export class CalendarEventService {
         isHoliday: data.isHoliday || false,
         allDay: data.allDay !== undefined ? data.allDay : true,
         targetRoles: data.targetRoles || 'ALL',
-        departmentId: data.departmentId,
         classId: data.classId,
         venue: data.venue,
         organizerUserId: data.organizerUserId,
@@ -58,7 +56,6 @@ export class CalendarEventService {
     category?: string;
     isHoliday?: boolean;
     role?: string;
-    departmentId?: string;
   }) {
     const where: any = {};
 
@@ -75,13 +72,6 @@ export class CalendarEventService {
 
     if (query.isHoliday !== undefined) {
       where.isHoliday = query.isHoliday;
-    }
-
-    if (query.departmentId) {
-      where.OR = [
-        { departmentId: null },
-        { departmentId: query.departmentId },
-      ];
     }
 
     const events = await prisma.institutionalCalendarEvent.findMany({

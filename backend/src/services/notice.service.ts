@@ -5,12 +5,11 @@ import { UserRoleEnum } from '../types';
 export interface CreateNoticePayload {
   title: string;
   content: string;
-  noticeType?: string; // GENERAL, ACADEMIC, HOLIDAY, EVENT, EMERGENCY, FEE, ATTENDANCE, DEPARTMENT, CLASS
+  noticeType?: string; // GENERAL, ACADEMIC, HOLIDAY, EVENT, EMERGENCY, FEE, ATTENDANCE, CLASS
   priority?: string; // LOW, MEDIUM, HIGH, URGENT
   publishDate?: string;
   expiryDate?: string;
-  targetAudience: string; // ALL, STUDENTS, FACULTY, NON_FACULTY, OFFICE_STAFF, HODS, DEPARTMENT, CLASS, SECTION, SPECIFIC_USER, PARENT_GUARDIAN
-  departmentId?: string;
+  targetAudience: string; // ALL, STUDENTS, FACULTY, NON_FACULTY, OFFICE_STAFF, CLASS, SECTION, SPECIFIC_USER, PARENT_GUARDIAN
   classId?: string;
   sectionId?: string;
   targetUserId?: string;
@@ -36,15 +35,6 @@ export class NoticeService {
           403,
           'FORBIDDEN_AUDIENCE_TARGETING'
         );
-      }
-    }
-
-    if (payload.targetAudience === 'DEPARTMENT' || payload.departmentId) {
-      if (activeRole === UserRoleEnum.HOD) {
-        const hodDept = await prisma.department.findFirst({ where: { hodUserId: userId } });
-        if (!hodDept || (payload.departmentId && payload.departmentId !== hodDept.id)) {
-          throw new AppError('Authorization violation: HOD can only publish notices within their assigned department.', 403);
-        }
       }
     }
 
@@ -81,7 +71,6 @@ export class NoticeService {
         expiryDate: expDate,
         createdByUserId: userId,
         targetAudience: payload.targetAudience,
-        departmentId: payload.departmentId || null,
         classId: payload.classId || null,
         sectionId: payload.sectionId || null,
         targetUserId: payload.targetUserId || null,
@@ -92,7 +81,6 @@ export class NoticeService {
       },
       include: {
         createdBy: { select: { firstName: true, lastName: true, email: true } },
-        department: { select: { name: true, code: true } },
         class: { select: { name: true, code: true } },
       },
     });
@@ -114,7 +102,7 @@ export class NoticeService {
   /**
    * 2. Estimate Recipient Count Before Mass Notice Broadcast
    */
-  static async estimateRecipientCount(targetAudience: string, departmentId?: string, classId?: string, sectionId?: string) {
+  static async estimateRecipientCount(targetAudience: string, classId?: string, sectionId?: string) {
     let count = 0;
 
     switch (targetAudience) {
@@ -129,22 +117,6 @@ export class NoticeService {
         break;
       case 'NON_FACULTY':
         count = await prisma.user.count({ where: { activeRole: 'NON_FACULTY', status: 'ACTIVE' } });
-        break;
-      case 'HODS':
-        count = await prisma.department.count({ where: { hodUserId: { not: null } } });
-        break;
-      case 'DEPARTMENT':
-        if (departmentId) {
-          count = await prisma.user.count({
-            where: {
-              status: 'ACTIVE',
-              OR: [
-                { studentProfile: { departmentId } },
-                { facultyProfile: { departmentId } },
-              ],
-            },
-          });
-        }
         break;
       case 'CLASS':
         if (classId) {
@@ -210,16 +182,11 @@ export class NoticeService {
       where,
       include: {
         createdBy: { select: { firstName: true, lastName: true, email: true } },
-        department: { select: { name: true } },
         class: { select: { name: true } },
         acknowledgments: { where: { userId } },
       },
       orderBy: [{ priority: 'desc' }, { publishDate: 'desc' }],
     });
-
-    // Filter relevant notices by user role / department / class
-    const userDeptId = user.facultyProfile?.departmentId || user.studentProfile?.departmentId;
-    const userSectionId = user.studentProfile?.sectionId;
 
     return allNotices.map((n) => {
       const isAcknowledged = n.acknowledgments.length > 0;
@@ -233,7 +200,6 @@ export class NoticeService {
         expiryDate: n.expiryDate,
         targetAudience: n.targetAudience,
         author: `${n.createdBy.firstName} ${n.createdBy.lastName}`,
-        departmentName: n.department?.name,
         className: n.class?.name,
         requireAcknowledgment: n.requireAcknowledgment,
         isAcknowledged,

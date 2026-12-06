@@ -10,11 +10,6 @@ export const getExecutiveSummary = async () => {
   return response.data.data;
 };
 
-export const getDepartmentOverview = async () => {
-  const response = await api.get('/principal/departments-overview');
-  return response.data.data;
-};
-
 export const searchGlobal = async (query: string) => {
   const response = await api.get('/principal/global-search', { params: { q: query } });
   return response.data.data;

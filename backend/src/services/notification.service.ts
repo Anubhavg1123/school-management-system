@@ -18,7 +18,7 @@ export class NotificationService {
   static async dispatchNotificationEvent(eventPayload: NotificationEventPayload) {
     // Check idempotency key to prevent duplicate notifications
     if (eventPayload.idempotencyKey) {
-      const existing = await prisma.notificationEventLog.findUnique({
+      const existing = await prisma.notificationEventLog.findFirst({
         where: { idempotencyKey: eventPayload.idempotencyKey },
       });
       if (existing) {

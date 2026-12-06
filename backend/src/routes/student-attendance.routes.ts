@@ -21,7 +21,7 @@ export const studentAttendanceRouter = Router();
 studentAttendanceRouter.post(
   '/generate-slots',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: generateSlotsSchema }),
   StudentAttendanceController.generateSlots
 );
@@ -29,7 +29,7 @@ studentAttendanceRouter.post(
 studentAttendanceRouter.post(
   '/extra-class-slot',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   validateRequest({ body: createExtraClassSlotSchema }),
   StudentAttendanceController.createExtraClassSlot
 );
@@ -37,14 +37,14 @@ studentAttendanceRouter.post(
 studentAttendanceRouter.get(
   '/slots',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   StudentAttendanceController.getSlots
 );
 
 studentAttendanceRouter.get(
   '/slots/:id',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   StudentAttendanceController.getSlotDetails
 );
 
@@ -52,7 +52,7 @@ studentAttendanceRouter.get(
 studentAttendanceRouter.post(
   '/submit',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   validateRequest({ body: submitStudentAttendanceSchema }),
   StudentAttendanceController.submitAttendance
 );
@@ -61,7 +61,7 @@ studentAttendanceRouter.post(
 studentAttendanceRouter.post(
   '/corrections',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   validateRequest({ body: studentCorrectionSchema }),
   StudentAttendanceController.requestCorrection
 );
@@ -69,7 +69,7 @@ studentAttendanceRouter.post(
 studentAttendanceRouter.post(
   '/corrections/:id/review',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: reviewStudentCorrectionSchema }),
   StudentAttendanceController.reviewCorrection
 );
@@ -78,7 +78,7 @@ studentAttendanceRouter.post(
 studentAttendanceRouter.post(
   '/bypass',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   validateRequest({ body: applySchoolActivityBypassSchema }),
   StudentAttendanceController.applyBypass
 );
@@ -86,7 +86,7 @@ studentAttendanceRouter.post(
 studentAttendanceRouter.post(
   '/bypass/:id/review',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: reviewAcademicBypassSchema }),
   StudentAttendanceController.reviewBypass
 );
@@ -102,7 +102,7 @@ studentAttendanceRouter.get(
 studentAttendanceRouter.get(
   '/daily-summary',
   requireAuth,
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   StudentAttendanceController.getDailyUserSummary
 );
 

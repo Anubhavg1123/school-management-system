@@ -10,31 +10,31 @@ examRouter.use(requireAuth);
 
 examRouter.post(
   '/',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   (req, res, next) => ExamController.createExam(req, res).catch(next)
 );
 
 examRouter.post(
   '/schedule-subject',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   (req, res, next) => ExamController.scheduleSubject(req, res).catch(next)
 );
 
 examRouter.post(
   '/:id/resolve-eligibility',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   (req, res, next) => ExamController.resolveEligibility(req, res).catch(next)
 );
 
 examRouter.post(
   '/attendance',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   (req, res, next) => ExamController.recordAttendance(req, res).catch(next)
 );
 
 examRouter.patch(
   '/:id/status',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   (req, res, next) => ExamController.updateStatus(req, res).catch(next)
 );
 

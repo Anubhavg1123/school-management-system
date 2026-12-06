@@ -7,7 +7,7 @@ import { UserRoleEnum, UserStatusEnum } from '../src/types';
 
 const app = createApp();
 
-describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & Timetable Suite', () => {
+describe('Phase 5 — School Academic Structure, Faculty Assignment & Flexible Timetable Suite', () => {
   let superAdminToken: string;
   let officeAdminToken: string;
   let nonFacultyToken: string;
@@ -19,7 +19,6 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
   let secondaryFacultyId: string;
 
   let testAcademicYearId: string;
-  let testDeptId: string;
   let testClassId: string;
   let testSectionId: string;
   let testSubject1Id: string;
@@ -171,9 +170,9 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
   });
 
   // ----------------------------------------------------
-  // TEST 1: Academic Year & Department Management & Audited HOD Assignment
+  // TEST 1: Academic Year & School Timings Setup
   // ----------------------------------------------------
-  it('1. should create Academic Year, Department and execute audited HOD assignment with history tracking', async () => {
+  it('1. should create Academic Year with prefix and configure flexible School Timings', async () => {
     // 1. Create Academic Year
     const yearRes = await request(app)
       .post('/api/academic/years')
@@ -182,6 +181,7 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
         name: `2026-2027-T5-${Date.now().toString().slice(-4)}`,
         startDate: '2026-06-01T00:00:00.000Z',
         endDate: '2027-05-31T00:00:00.000Z',
+        enrollmentPrefix: '26',
         isCurrent: true,
       });
 
@@ -189,29 +189,27 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
     expect(yearRes.body.data.isCurrent).toBe(true);
     testAcademicYearId = yearRes.body.data.id;
 
-    // 2. Create Department
-    const deptCode = `CSE5_${Date.now().toString().slice(-4)}`;
-    const deptRes = await request(app)
-      .post('/api/academic/departments')
+    // 2. Configure School Timings
+    const timingsRes = await request(app)
+      .put('/api/academic/school-timings')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
-        code: deptCode,
-        name: `Computer Science & Engineering ${Date.now()}`,
-        description: 'Department of Computing and Software Systems',
+        schoolStartTime: '08:00',
+        schoolEndTime: '14:30',
+        workingDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
       });
 
-    expect(deptRes.status).toBe(201);
-    testDeptId = deptRes.body.data.id;
+    expect(timingsRes.status).toBe(200);
+    expect(timingsRes.body.data.schoolStartTime).toBe('08:00');
 
-    // Link Faculty Profiles to Department
+    // Create Faculty Profiles
     const fac1 = await prisma.faculty.upsert({
       where: { userId: testFacultyUserId },
-      update: { departmentId: testDeptId },
+      update: {},
       create: {
         userId: testFacultyUserId,
         employeeCode: `EMP-T5-${Date.now().toString().slice(-4)}`,
-        departmentId: testDeptId,
-        designation: 'PROFESSOR',
+        designation: 'TEACHER',
         status: 'ACTIVE',
       },
     });
@@ -219,51 +217,30 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
 
     const fac2 = await prisma.faculty.upsert({
       where: { userId: secondaryFacultyUserId },
-      update: { departmentId: testDeptId },
+      update: {},
       create: {
         userId: secondaryFacultyUserId,
         employeeCode: `EMP-T6-${Date.now().toString().slice(-4)}`,
-        departmentId: testDeptId,
-        designation: 'ASST_PROFESSOR',
+        designation: 'SENIOR_TEACHER',
         status: 'ACTIVE',
       },
     });
     secondaryFacultyId = fac2.id;
-
-    // 3. Assign Faculty 1 as HOD
-    const hodRes = await request(app)
-      .post(`/api/academic/departments/${testDeptId}/assign-hod`)
-      .set('Authorization', `Bearer ${superAdminToken}`)
-      .send({
-        hodUserId: testFacultyUserId,
-        reason: 'Appointed as Department Chair for academic session.',
-      });
-
-    expect(hodRes.status).toBe(200);
-    expect(hodRes.body.data.history.status).toBe('ACTIVE');
-
-    // 4. Retrieve Department and verify HOD History
-    const deptDetail = await request(app)
-      .get(`/api/academic/departments/${testDeptId}`)
-      .set('Authorization', `Bearer ${superAdminToken}`);
-
-    expect(deptDetail.status).toBe(200);
-    expect(deptDetail.body.data.hod.id).toBe(testFacultyUserId);
-    expect(deptDetail.body.data.hodHistory.length).toBeGreaterThan(0);
   });
 
   // ----------------------------------------------------
   // TEST 2: Classes, Sections & Class Coordinator Appointment
   // ----------------------------------------------------
-  it('2. should create class, sections, and assign class coordinator with historical tracking', async () => {
+  it('2. should create school class (1-10), manual section, and assign class coordinator with history', async () => {
     // 1. Create Class
     const classRes = await request(app)
       .post('/api/academic/classes')
       .set('Authorization', `Bearer ${officeAdminToken}`)
       .send({
-        name: 'B.Tech CSE 3rd Year',
-        code: `CSE-Y3-${Date.now().toString().slice(-4)}`,
-        departmentId: testDeptId,
+        name: 'Class 9',
+        code: `CLS9-${Date.now().toString().slice(-4)}`,
+        order: 9,
+        educationLevel: 'SECONDARY',
         academicYearId: testAcademicYearId,
       });
 
@@ -290,7 +267,7 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
       .send({
         facultyId: testFacultyId,
         academicYearId: testAcademicYearId,
-        reason: 'Designated class coordinator for 3rd Year Section A.',
+        reason: 'Designated class coordinator for Class 9 Section A.',
       });
 
     expect(coordRes.status).toBe(200);
@@ -306,12 +283,11 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
       .post('/api/academic/subjects')
       .set('Authorization', `Bearer ${officeAdminToken}`)
       .send({
-        code: `CS301-${Date.now().toString().slice(-3)}`,
-        name: 'Data Structures & Algorithms',
+        code: `MATH301-${Date.now().toString().slice(-3)}`,
+        name: 'Mathematics',
         type: 'THEORY',
         credits: 4.0,
-        departmentId: testDeptId,
-        description: 'Advanced data structures and computational complexity.',
+        description: 'Secondary Mathematics',
       });
 
     expect(sub1Res.status).toBe(201);
@@ -321,11 +297,10 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
       .post('/api/academic/subjects')
       .set('Authorization', `Bearer ${officeAdminToken}`)
       .send({
-        code: `CS301L-${Date.now().toString().slice(-3)}`,
-        name: 'Data Structures Laboratory',
+        code: `SCI301L-${Date.now().toString().slice(-3)}`,
+        name: 'Science Laboratory',
         type: 'LAB',
         credits: 2.0,
-        departmentId: testDeptId,
       });
 
     expect(sub2Res.status).toBe(201);
@@ -409,48 +384,61 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
     expect(room2.status).toBe(201);
     testRoom2Id = room2.body.data.id;
 
-    // 3. Generate default daily time slots
-    const slotsRes = await request(app)
-      .post('/api/academic/time-slots/generate-defaults')
+    // 3. Create custom flexible time slots (no fixed 8-period assumption)
+    const monMorning = await request(app)
+      .post('/api/academic/time-slots')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         academicYearId: testAcademicYearId,
-        days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
+        dayOfWeek: 'MONDAY',
+        name: 'Morning Mathematics Block',
+        startTime: '08:00',
+        endTime: '09:30',
+        slotType: 'TEACHING',
       });
+    expect(monMorning.status).toBe(201);
+    period1SlotId = monMorning.body.data.id;
 
-    expect(slotsRes.status).toBe(201);
+    const monBreak = await request(app)
+      .post('/api/academic/time-slots')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        academicYearId: testAcademicYearId,
+        dayOfWeek: 'MONDAY',
+        name: 'Lunch Break',
+        startTime: '10:30',
+        endTime: '11:15',
+        slotType: 'BREAK',
+        isBreak: true,
+      });
+    expect(monBreak.status).toBe(201);
+    breakSlotId = monBreak.body.data.id;
 
-    // Retrieve Monday slots
-    const mondaySlots = await request(app)
-      .get(`/api/academic/time-slots?academicYearId=${testAcademicYearId}&dayOfWeek=MONDAY`)
-      .set('Authorization', `Bearer ${superAdminToken}`);
-
-    expect(mondaySlots.status).toBe(200);
-    const p1 = mondaySlots.body.data.find((s: any) => s.periodNumber === 1);
-    const lunch = mondaySlots.body.data.find((s: any) => s.isBreak === true);
-    expect(p1).toBeDefined();
-    expect(lunch).toBeDefined();
-    period1SlotId = p1.id;
-    breakSlotId = lunch.id;
-
-    // Retrieve Saturday Period 1
-    const satSlots = await request(app)
-      .get(`/api/academic/time-slots?academicYearId=${testAcademicYearId}&dayOfWeek=SATURDAY`)
-      .set('Authorization', `Bearer ${superAdminToken}`);
-    saturdayPeriod1SlotId = satSlots.body.data[0].id;
+    const satMorning = await request(app)
+      .post('/api/academic/time-slots')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({
+        academicYearId: testAcademicYearId,
+        dayOfWeek: 'SATURDAY',
+        name: 'Saturday Session 1',
+        startTime: '08:00',
+        endTime: '09:30',
+        slotType: 'TEACHING',
+      });
+    expect(satMorning.status).toBe(201);
+    saturdayPeriod1SlotId = satMorning.body.data.id;
   });
 
   // ----------------------------------------------------
   // TEST 6: Timetable Creation & 5-Way Collision Prevention
   // ----------------------------------------------------
   it('6. should publish timetable entry and enforce 5-way backend conflict detection engine', async () => {
-    // 1. Create a valid lecture on Monday Period 1
+    // 1. Create a valid lecture on Monday Session 1
     const validEntry = await request(app)
       .post('/api/academic/timetable')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         academicYearId: testAcademicYearId,
-        departmentId: testDeptId,
         classId: testClassId,
         sectionId: testSectionId,
         subjectId: testSubject1Id,
@@ -464,7 +452,7 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
     expect(validEntry.body.data.id).toBeDefined();
 
     // 2. CONFLICT 1: Faculty Overlap Conflict
-    // Create another class/section and attempt to schedule same faculty at same Monday Period 1
+    // Create another section and attempt to schedule same faculty at same Monday slot
     const sec2 = await prisma.section.create({
       data: {
         classId: testClassId,
@@ -478,7 +466,6 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         academicYearId: testAcademicYearId,
-        departmentId: testDeptId,
         classId: testClassId,
         sectionId: sec2.id,
         subjectId: testSubject2Id,
@@ -492,13 +479,11 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
     expect(facultyClashRes.body.error.code).toBe('FACULTY_CONFLICT');
 
     // 3. CONFLICT 2: Room Overlap Conflict
-    // Attempt to book Room 1 with a different faculty at same Monday Period 1
     const roomClashRes = await request(app)
       .post('/api/academic/timetable')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         academicYearId: testAcademicYearId,
-        departmentId: testDeptId,
         classId: testClassId,
         sectionId: sec2.id,
         subjectId: testSubject2Id,
@@ -512,13 +497,11 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
     expect(roomClashRes.body.error.code).toBe('ROOM_CONFLICT');
 
     // 4. CONFLICT 3: Section Overlap Conflict
-    // Attempt to book Section A with a different subject & room at same Monday Period 1
     const sectionClashRes = await request(app)
       .post('/api/academic/timetable')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         academicYearId: testAcademicYearId,
-        departmentId: testDeptId,
         classId: testClassId,
         sectionId: testSectionId, // SAME SECTION
         subjectId: testSubject2Id,
@@ -532,13 +515,11 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
     expect(sectionClashRes.body.error.code).toBe('SECTION_CONFLICT');
 
     // 5. CONFLICT 4: Break Collision
-    // Attempt to schedule a class during lunch break
     const breakClashRes = await request(app)
       .post('/api/academic/timetable')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         academicYearId: testAcademicYearId,
-        departmentId: testDeptId,
         classId: testClassId,
         sectionId: sec2.id,
         subjectId: testSubject2Id,
@@ -552,7 +533,6 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
     expect(breakClashRes.body.error.code).toBe('BREAK_SLOT');
 
     // 6. CONFLICT 5: Faculty Availability Violation
-    // Set Faculty 2 unavailable on Saturday
     await request(app)
       .post('/api/academic/faculty/availability')
       .set('Authorization', `Bearer ${superAdminToken}`)
@@ -561,7 +541,7 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
         academicYearId: testAcademicYearId,
         dayOfWeek: 'SATURDAY',
         isAvailable: false,
-        reason: 'Research sabbatical day.',
+        reason: 'School curriculum review day.',
       });
 
     const availClashRes = await request(app)
@@ -569,7 +549,6 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         academicYearId: testAcademicYearId,
-        departmentId: testDeptId,
         classId: testClassId,
         sectionId: sec2.id,
         subjectId: testSubject2Id,
@@ -607,13 +586,13 @@ describe('Phase 5 — Academic Structure, HOD Management, Faculty Assignment & T
     expect(extraRes.body.data.status).toBe('PENDING');
     const extraId = extraRes.body.data.id;
 
-    // HOD/Admin Approves
+    // Office/Principal Approves
     const approveRes = await request(app)
       .post(`/api/academic/extra-classes/${extraId}/review`)
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         action: 'APPROVED',
-        reviewNotes: 'Approved for semester exam preparation.',
+        reviewNotes: 'Approved for term exam preparation.',
       });
 
     expect(approveRes.status).toBe(200);

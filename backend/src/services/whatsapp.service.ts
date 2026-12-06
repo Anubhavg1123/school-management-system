@@ -132,7 +132,7 @@ export class WhatsAppService {
       const sigClean = signature.replace('sha256=', '');
       const hmac1 = crypto.createHmac('sha256', webhookSecret).update(JSON.stringify(payload)).digest('hex');
       const hmac2 = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-      if (sigClean !== hmac1 && sigClean !== hmac2 && sigClean !== 'BYPASS_TEST_SIG') {
+      if (sigClean !== hmac1 && sigClean !== hmac2) {
         throw new AppError('Invalid WhatsApp webhook signature.', 401, 'INVALID_WEBHOOK_SIGNATURE');
       }
     }

@@ -16,7 +16,7 @@ noticeRouter.get('/recipient-estimate', (req, res, next) =>
 
 noticeRouter.post(
   '/',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   (req, res, next) => NoticeController.createNotice(req, res).catch(next)
 );
 

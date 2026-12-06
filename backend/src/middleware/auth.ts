@@ -3,6 +3,7 @@ import { AuthRequest, UserStatusEnum } from '../types';
 import { verifyAccessToken } from '../utils/jwt';
 import { prisma } from '../prisma';
 import { sendError } from '../utils/response';
+import { AppError } from './errorHandler';
 
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
@@ -74,10 +75,15 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
     }
     const activeRole = payload.activeRole && assignedRoles.includes(payload.activeRole)
       ? payload.activeRole
-      : (user.activeRole || assignedRoles[0] || 'FACULTY');
+      : (user.activeRole || assignedRoles[0] || '');
 
-    const activeUserRole = user.userRoles.find((ur) => ur.role.name === activeRole);
-    const departmentId = activeUserRole?.departmentId || null;
+    if (!activeRole || assignedRoles.length === 0) {
+      throw new AppError(
+        'Your account is approved, but no operational role has been assigned yet. Contact Principal/Administrator.',
+        403,
+        'ROLE_ASSIGNMENT_REQUIRED'
+      );
+    }
 
     // Collect all permissions for user roles
     const permissionSet = new Set<string>();
@@ -96,7 +102,6 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
       status: user.status,
       roles: assignedRoles,
       activeRole,
-      departmentId,
       permissions: Array.from(permissionSet),
     };
 

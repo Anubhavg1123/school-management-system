@@ -274,6 +274,7 @@ export class VisitorSecurityService {
       return {
         isApproved: instVehicle.status === 'ACTIVE',
         category: 'INSTITUTIONAL_FLEET',
+        vehicleId: instVehicle.id,
         registrationNumber: instVehicle.registrationNumber,
         vehicleType: instVehicle.vehicleType,
         makeModel: instVehicle.makeModel,
@@ -324,7 +325,7 @@ export class VisitorSecurityService {
         driverOwnerName: payload.driverOwnerName || ver.ownerName,
         vehicleType: payload.vehicleType || ver.vehicleType || 'OTHER',
         isRegistered: ver.isApproved,
-        vehicleId: ver.category === 'INSTITUTIONAL_FLEET' ? ver.registrationNumber : null,
+        vehicleId: ver.category === 'INSTITUTIONAL_FLEET' && ver.vehicleId ? ver.vehicleId : null,
         purpose: payload.purpose || 'Campus Entry',
         entryTime: new Date(),
         entrySecurityUserId: securityUserId,

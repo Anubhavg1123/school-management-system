@@ -134,29 +134,38 @@ export class ReconciliationService {
    */
   static async getAttendanceReconciliation() {
     // Finalized slots with zero attendance records
-    const slotsWithNoAttendance: any[] = await prisma.$queryRaw`
-      SELECT 
-        s.id,
-        s.date,
-        s.status,
-        s.sectionId,
-        COUNT(a.id) as attendanceCount
-      FROM AttendanceSlot s
-      LEFT JOIN StudentAttendance a ON a.attendanceSlotId = s.id
-      WHERE s.status = 'FINALIZED'
-      GROUP BY s.id
-      HAVING attendanceCount = 0
-      LIMIT 50
-    `;
+    const finalizedSlots = await prisma.attendanceSlot.findMany({
+      where: { status: 'FINALIZED' },
+      select: {
+        id: true,
+        date: true,
+        status: true,
+        sectionId: true,
+        _count: { select: { studentAttendances: true } },
+      },
+      take: 200,
+    });
+    const slotsWithNoAttendance = finalizedSlots
+      .filter((s) => s._count.studentAttendances === 0)
+      .slice(0, 50)
+      .map((s) => ({
+        id: s.id,
+        date: s.date,
+        status: s.status,
+        sectionId: s.sectionId,
+        attendanceCount: 0,
+      }));
 
     // Scheduled slots older than 7 days that were never submitted
-    const staleScheduledSlots: any[] = await prisma.$queryRaw`
-      SELECT id, date, sectionId, status
-      FROM AttendanceSlot
-      WHERE status = 'SCHEDULED'
-        AND date < date('now', '-7 days')
-      LIMIT 50
-    `;
+    const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
+    const staleScheduledSlots = await prisma.attendanceSlot.findMany({
+      where: {
+        status: 'SCHEDULED',
+        date: { lt: sevenDaysAgo },
+      },
+      select: { id: true, date: true, sectionId: true, status: true },
+      take: 50,
+    });
 
     return {
       summary: {

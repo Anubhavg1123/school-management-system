@@ -1,5 +1,9 @@
 import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
+import crypto from 'crypto';
+import { hashPassword } from '../utils/password';
+import { generateNextCampusId, generateNextEnrollmentNumber } from '../utils/id-generator';
+import { FeeService } from './fee.service';
 
 export interface CreateStudentMasterPayload {
   firstName: string;
@@ -16,7 +20,6 @@ export interface CreateStudentMasterPayload {
   admissionNumber?: string;
   enrollmentNumber?: string;
   sectionId: string;
-  departmentId?: string;
   academicYearId?: string;
 }
 
@@ -71,60 +74,48 @@ export class OfficeService {
     }
 
     // Resolve or create user account for student
-    const existingUser = await prisma.user.findUnique({ where: { email: payload.email } });
+    const normalizedEmail = payload.email.toLowerCase().trim();
+    const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingUser) {
-      throw new AppError(`User with email '${payload.email}' already exists.`, 409);
+      throw new AppError(`User with email '${normalizedEmail}' already exists.`, 409);
     }
+
+    // Resolve Academic Year from section or active year
+    let academicYearId = payload.academicYearId;
+    let resolvedSection: any = null;
+    if (payload.sectionId) {
+      resolvedSection = await prisma.section.findUnique({
+        where: { id: payload.sectionId },
+        include: { class: true },
+      });
+      if (!resolvedSection || !resolvedSection.isActive || !resolvedSection.class?.isActive) {
+        throw new AppError('Selected Class or Section is not found or is inactive.', 400, 'INVALID_SECTION');
+      }
+      if (!academicYearId && resolvedSection.class?.academicYearId) {
+        academicYearId = resolvedSection.class.academicYearId;
+      }
+    }
+    if (!academicYearId) {
+      const currentYear = await prisma.academicYear.findFirst({ where: { isCurrent: true } });
+      academicYearId = currentYear?.id;
+    }
+
+    // Atomically generate permanent 5-digit Campus ID & academic-year Enrollment Number
+    const campusId = await generateNextCampusId(creatorUserId);
+    let finalEnrollmentNumber = payload.enrollmentNumber?.trim() || '';
+    if (!finalEnrollmentNumber && academicYearId) {
+      const generated = await generateNextEnrollmentNumber(academicYearId);
+      finalEnrollmentNumber = generated.enrollmentNumber;
+    } else if (!finalEnrollmentNumber) {
+      finalEnrollmentNumber = `ENR-${campusId}`;
+    }
+
+    const tempPasswordHash = await hashPassword(crypto.randomBytes(16).toString('hex') + 'Aa1!');
+    const studentRole = await prisma.role.findUnique({ where: { name: 'STUDENT' } });
 
     // Create user & student in database transaction
     const student = await prisma.$transaction(async (tx) => {
-      // 1. Generate permanent 5-digit sequential Campus ID (e.g. 00001, 00002, 00003...)
-      const allStudents = await tx.student.findMany({
-        select: { campusId: true },
-      });
-      let maxCampusSeq = 0;
-      for (const s of allStudents) {
-        if (s.campusId) {
-          const num = parseInt(s.campusId, 10);
-          if (!isNaN(num) && num > maxCampusSeq) {
-            maxCampusSeq = num;
-          }
-        }
-      }
-      const nextCampusSeq = maxCampusSeq + 1;
-      const campusId = String(nextCampusSeq).padStart(5, '0');
-
-      // 2. Resolve Academic Year and generate Academic Enrollment Number
-      let academicYearId = payload.academicYearId;
-      if (!academicYearId && payload.sectionId) {
-        const sec = await tx.section.findUnique({
-          where: { id: payload.sectionId },
-          include: { class: true },
-        });
-        if (sec?.class?.academicYearId) {
-          academicYearId = sec.class.academicYearId;
-        }
-      }
-
-      let enrollmentNumber = payload.enrollmentNumber;
-      if (!enrollmentNumber && academicYearId) {
-        const ay = await tx.academicYear.findUnique({ where: { id: academicYearId } });
-        if (ay) {
-          const prefix = ay.enrollmentPrefix || '26';
-          const seqLen = ay.enrollmentSeqLength || 4;
-          const seq = ay.nextEnrollmentSeq || 1;
-          enrollmentNumber = `${prefix}${String(seq).padStart(seqLen, '0')}`;
-          await tx.academicYear.update({
-            where: { id: academicYearId },
-            data: { nextEnrollmentSeq: seq + 1 },
-          });
-        }
-      }
-      if (!enrollmentNumber) {
-        enrollmentNumber = `ENR-${campusId}`;
-      }
-
-      let finalAdmissionNumber = payload.admissionNumber || `ADM-${campusId}`;
+      let finalAdmissionNumber = payload.admissionNumber?.trim() || `ADM-${campusId}`;
       let admExisting = await tx.student.findUnique({ where: { admissionNumber: finalAdmissionNumber } });
       let admSuffix = 1;
       while (admExisting) {
@@ -132,26 +123,37 @@ export class OfficeService {
         admExisting = await tx.student.findUnique({ where: { admissionNumber: finalAdmissionNumber } });
       }
 
-      let finalEnrollmentNumber = enrollmentNumber;
-      let enrExisting = await tx.student.findUnique({ where: { enrollmentNumber: finalEnrollmentNumber } });
+      let enrExisting = await tx.student.findFirst({ where: { enrollmentNumber: finalEnrollmentNumber } });
       let enrSuffix = 1;
+      const baseEnr = finalEnrollmentNumber;
       while (enrExisting) {
-        finalEnrollmentNumber = `${enrollmentNumber}-${enrSuffix++}`;
-        enrExisting = await tx.student.findUnique({ where: { enrollmentNumber: finalEnrollmentNumber } });
+        finalEnrollmentNumber = `${baseEnr}-${enrSuffix++}`;
+        enrExisting = await tx.student.findFirst({ where: { enrollmentNumber: finalEnrollmentNumber } });
       }
 
+      const username = `stu_${campusId}_${Date.now().toString(36).slice(-4)}`;
       const user = await tx.user.create({
         data: {
-          email: payload.email,
-          passwordHash: '$2b$10$e8N/O8q7S1W4b1q2z3x4uOa1b2c3d4e5f6g7h8i9j0k1l2m3n4o5', // default temp hash
+          email: normalizedEmail,
+          username,
+          passwordHash: tempPasswordHash,
           firstName: payload.firstName,
           lastName: payload.lastName,
           whatsAppNumber: payload.guardianWhatsAppNumber,
+          address: payload.address || null,
+          dob: payload.dob ? new Date(payload.dob) : null,
+          gender: payload.gender || null,
           userCategory: 'STUDENT',
           status: 'ACTIVE',
           activeRole: 'STUDENT',
         },
       });
+
+      if (studentRole) {
+        await tx.userRole.create({
+          data: { userId: user.id, roleId: studentRole.id, isPrimary: true },
+        });
+      }
 
       const std = await tx.student.create({
         data: {
@@ -160,8 +162,9 @@ export class OfficeService {
           admissionNumber: finalAdmissionNumber,
           enrollmentNumber: finalEnrollmentNumber,
           sectionId: payload.sectionId,
-          departmentId: payload.departmentId || null,
           academicYearId: academicYearId || null,
+          dateOfBirth: payload.dob ? new Date(payload.dob) : null,
+          gender: payload.gender || null,
           status: 'ACTIVE',
           guardians: {
             create: [
@@ -181,6 +184,19 @@ export class OfficeService {
           section: { include: { class: true } },
         },
       });
+
+      if (academicYearId && resolvedSection?.classId) {
+        await tx.studentAcademicEnrollment.create({
+          data: {
+            studentId: std.id,
+            academicYearId,
+            classId: resolvedSection.classId,
+            sectionId: payload.sectionId,
+            enrollmentNumber: finalEnrollmentNumber,
+            status: 'ACTIVE',
+          },
+        });
+      }
 
       return std;
     });
@@ -302,74 +318,14 @@ export class OfficeService {
       remarks?: string;
     }
   ) {
-    const feeAssignment = await prisma.studentFeeAssignment.findUnique({
-      where: { id: payload.studentFeeAssignmentId },
-      include: { student: { include: { user: true } }, feeStructure: true },
+    return FeeService.collectPayment({
+      studentId: payload.studentId,
+      feeAssignmentId: payload.studentFeeAssignmentId,
+      amount: payload.amount,
+      paymentMethod: payload.paymentMethod,
+      transactionReference: payload.transactionRef,
+      notes: payload.remarks,
+      receivedByUserId: operatorUserId,
     });
-
-    if (!feeAssignment) {
-      throw new AppError('Student fee assignment not found.', 404);
-    }
-
-    const newAmountPaid = feeAssignment.totalPaidAmount + payload.amount;
-    const isPaidInFull = newAmountPaid >= feeAssignment.netPayableAmount;
-    const newStatus = isPaidInFull ? 'PAID' : 'PARTIALLY_PAID';
-
-    const transactionReference = payload.transactionRef || `TXN-REF-${Date.now()}`;
-    const receiptNumber = `RCP-${Date.now()}`;
-    const paymentNumber = `PAY-${Date.now()}`;
-
-    const payment = await prisma.$transaction(async (tx) => {
-      // 1. Create Payment record
-      const pm = await tx.payment.create({
-        data: {
-          paymentNumber,
-          studentId: payload.studentId,
-          feeAssignmentId: payload.studentFeeAssignmentId,
-          academicYearId: feeAssignment.academicYearId,
-          amount: payload.amount,
-          paymentMethod: payload.paymentMethod,
-          transactionReference,
-          receivedByUserId: operatorUserId,
-          status: 'SUCCESS',
-        },
-      });
-
-      // 2. Update StudentFeeAssignment status
-      await tx.studentFeeAssignment.update({
-        where: { id: payload.studentFeeAssignmentId },
-        data: {
-          totalPaidAmount: newAmountPaid,
-          status: newStatus,
-        },
-      });
-
-      // 3. Issue Official Receipt
-      const receipt = await tx.receipt.create({
-        data: {
-          receiptNumber,
-          paymentId: pm.id,
-          studentId: payload.studentId,
-          amountPaid: payload.amount,
-          totalAssigned: feeAssignment.netPayableAmount,
-          totalRemainingBalance: Math.max(0, feeAssignment.netPayableAmount - newAmountPaid),
-          issuedByUserId: operatorUserId,
-        },
-      });
-
-      return { payment: pm, receipt };
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: operatorUserId,
-        action: 'PAYMENT_RECORDED_AND_VERIFIED',
-        entityType: 'Payment',
-        entityId: payment.payment.id,
-        afterState: JSON.stringify({ amount: payload.amount, receiptNumber, status: newStatus }),
-      },
-    });
-
-    return payment;
   }
 }

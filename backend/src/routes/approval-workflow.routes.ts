@@ -18,7 +18,7 @@ approvalWorkflowRouter.post('/request', (req, res, next) =>
 
 approvalWorkflowRouter.post(
   '/:id/review',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   (req, res, next) => ApprovalWorkflowController.reviewRequest(req, res).catch(next)
 );
 

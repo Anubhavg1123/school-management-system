@@ -113,7 +113,7 @@ export const ParentMeetingBookingPage: React.FC = () => {
                   <div className="mt-2 text-xs text-slate-600 flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-slate-400" />
                     Faculty: <span className="font-medium text-slate-800">{slot.faculty?.user?.firstName} {slot.faculty?.user?.lastName}</span>
-                    {slot.faculty?.department && <span className="text-slate-400">({slot.faculty.department.name})</span>}
+                    {slot.faculty?.designation && <span className="text-slate-400">({slot.faculty.designation})</span>}
                   </div>
                 </div>
 

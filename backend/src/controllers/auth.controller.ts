@@ -20,7 +20,6 @@ export const registerSchema = z.object({
   emergencyContactPhone: z.string().optional(),
   userCategory: z.enum(['TEACHING_STAFF', 'NON_TEACHING_STAFF', 'ADMINISTRATIVE', 'STUDENT', 'OTHER']).optional(),
   requestedRole: z.string().optional(),
-  departmentId: z.string().optional(),
   applicationNotes: z.string().optional(),
   idProofUrl: z.string().optional(),
   idProofType: z.string().optional(),

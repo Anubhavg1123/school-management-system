@@ -12,7 +12,7 @@ export const feesApi = {
   },
 
   // Structures
-  getStructures: async (params?: { academicYearId?: string; classId?: string; departmentId?: string }) => {
+  getStructures: async (params?: { academicYearId?: string; classId?: string }) => {
     const res = await apiClient.get('/fees/structures', { params });
     return res.data;
   },
@@ -25,7 +25,6 @@ export const feesApi = {
     name: string;
     academicYearId: string;
     classId?: string;
-    departmentId?: string;
     description?: string;
     items: Array<{
       feeCategoryId: string;
@@ -112,7 +111,6 @@ export const feesApi = {
   // Outstanding Reports
   getOutstandingReport: async (params?: {
     classId?: string;
-    departmentId?: string;
     status?: string;
     page?: number;
     limit?: number;
@@ -124,7 +122,7 @@ export const feesApi = {
 
   downloadOutstandingCsvUrl: (params?: Record<string, string>) => {
     const query = new URLSearchParams({ ...params, format: 'csv' }).toString();
-    const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+    const baseURL = import.meta.env.VITE_API_URL || '/api';
     return `${baseURL}/fees/reports/outstanding?${query}`;
   },
 };

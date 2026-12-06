@@ -37,7 +37,6 @@ export const NoticeBoard: React.FC = () => {
     publishDate: '',
     expiryDate: '',
     targetAudience: 'ALL',
-    departmentId: '',
     classId: '',
     requireAcknowledgment: false,
   });
@@ -57,7 +56,7 @@ export const NoticeBoard: React.FC = () => {
     if (showCreateModal) {
       handleEstimateRecipients();
     }
-  }, [noticeForm.targetAudience, noticeForm.departmentId, noticeForm.classId, showCreateModal]);
+  }, [noticeForm.targetAudience, noticeForm.classId, showCreateModal]);
 
   const fetchNotices = async () => {
     try {
@@ -79,7 +78,6 @@ export const NoticeBoard: React.FC = () => {
       setEstimating(true);
       const res = await noticeApi.estimateRecipients({
         targetAudience: noticeForm.targetAudience,
-        departmentId: noticeForm.departmentId || undefined,
         classId: noticeForm.classId || undefined,
       });
       setRecipientEstimate(res.estimatedRecipients);
@@ -133,7 +131,7 @@ export const NoticeBoard: React.FC = () => {
     );
   }
 
-  const isAuthorizedPublisher = ['SUPER_ADMIN', 'OFFICE_ADMIN', 'HOD', 'FACULTY'].includes(user?.activeRole || '');
+  const isAuthorizedPublisher = ['SUPER_ADMIN', 'OFFICE_ADMIN', 'FACULTY'].includes(user?.activeRole || '');
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -145,7 +143,7 @@ export const NoticeBoard: React.FC = () => {
             Institutional Notice Board
           </h1>
           <p className="text-gray-500 mt-1 text-sm">
-            Official announcements, academic notices, event alerts, emergency broadcasts, and department communications.
+            Official announcements, academic notices, event alerts, emergency broadcasts, and class communications.
           </p>
         </div>
 
@@ -332,7 +330,6 @@ export const NoticeBoard: React.FC = () => {
                   <option value="STUDENTS">ALL STUDENTS</option>
                   <option value="FACULTY">ALL FACULTY</option>
                   <option value="NON_FACULTY">NON-FACULTY STAFF</option>
-                  <option value="DEPARTMENT">SPECIFIC DEPARTMENT</option>
                   <option value="CLASS">SPECIFIC CLASS</option>
                 </select>
               </div>

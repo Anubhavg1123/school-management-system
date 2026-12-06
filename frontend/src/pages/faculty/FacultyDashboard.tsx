@@ -117,8 +117,7 @@ export const FacultyDashboard: React.FC = () => {
             <span>Faculty Academic & Duty Station</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            {academicData?.faculty?.department?.name ? `${academicData.faculty.department.name} | ` : ''}
-            Teaching Schedule, Assigned Courses & Daily Station Log.
+            Teaching Schedule, Assigned School Classes & Daily Duty Station Log.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">

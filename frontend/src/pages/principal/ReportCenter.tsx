@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { reportsApi } from '../../api/reports';
+import { apiClient } from '../../api/client';
 
 type TabType = 'students' | 'attendance' | 'finance' | 'examinations' | 'staff' | 'visitors' | 'audit';
 
@@ -49,7 +50,7 @@ export const ReportCenter: React.FC = () => {
     fetchReport(activeTab);
   }, [activeTab]);
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     let endpoint = '';
     switch (activeTab) {
       case 'students':
@@ -74,8 +75,22 @@ export const ReportCenter: React.FC = () => {
         endpoint = 'audit';
         break;
     }
-    const url = reportsApi.downloadReportCsvUrl(endpoint);
-    window.open(url, '_blank');
+    try {
+      const res = await apiClient.get(`/reports/${endpoint}`, {
+        params: { format: 'csv' },
+        responseType: 'blob',
+      });
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `report-${activeTab}-${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setError(err?.response?.data?.error?.message || 'Failed to export report CSV.');
+    }
   };
 
   return (

@@ -58,37 +58,3 @@ export const requirePermissions = (requiredPermissions: string[]) => {
     next();
   };
 };
-
-/**
- * Scopes HOD requests to their assigned department.
- */
-export const requireDepartmentScope = (paramKey = 'departmentId') => {
-  return (req: AuthRequest, res: Response, next: NextFunction) => {
-    if (!req.user) {
-      return sendError(res, 'Authentication required.', 401, 'UNAUTHORIZED');
-    }
-
-    // Super Admin or Office Admin bypasses department scope
-    if (
-      req.user.roles.includes(UserRoleEnum.SUPER_ADMIN) ||
-      req.user.roles.includes(UserRoleEnum.OFFICE_ADMIN)
-    ) {
-      return next();
-    }
-
-    // If HOD, verify department match
-    if (req.user.roles.includes(UserRoleEnum.HOD)) {
-      const targetDeptId = req.params[paramKey] || req.query[paramKey] || req.body[paramKey];
-      if (targetDeptId && targetDeptId !== req.user.departmentId) {
-        return sendError(
-          res,
-          'Access denied. HODs can only access resources within their own department.',
-          403,
-          'DEPARTMENT_SCOPE_VIOLATION'
-        );
-      }
-    }
-
-    next();
-  };
-};

@@ -52,17 +52,7 @@ describe('Phase 7 — Complete Real Faculty Portal Integration Tests', () => {
     });
     academicYearId = year.id;
 
-    // 3. Setup Department & Room
-    const dept = await prisma.department.upsert({
-      where: { code: 'FAC-CS' },
-      update: {},
-      create: {
-        code: 'FAC-CS',
-        name: 'Faculty Computer Science',
-      },
-    });
-    departmentId = dept.id;
-
+    // 3. Setup Room
     const room = await prisma.room.upsert({
       where: { roomNumber: 'R-FAC-101' },
       update: {},
@@ -104,8 +94,7 @@ describe('Phase 7 — Complete Real Faculty Portal Integration Tests', () => {
       create: {
         userId: facAUser.id,
         employeeCode: 'EMP-FACA-007',
-        departmentId: dept.id,
-        designation: 'ASST_PROFESSOR',
+        designation: 'TEACHER',
       },
     });
     facultyAId = facAProfile.id;
@@ -145,8 +134,7 @@ describe('Phase 7 — Complete Real Faculty Portal Integration Tests', () => {
       create: {
         userId: facBUser.id,
         employeeCode: 'EMP-FACB-007',
-        departmentId: dept.id,
-        designation: 'LECTURER',
+        designation: 'TEACHER',
       },
     });
     facultyBId = facBProfile.id;
@@ -158,13 +146,14 @@ describe('Phase 7 — Complete Real Faculty Portal Integration Tests', () => {
 
     // 6. Setup Class, Sections, and Subject
     const cls = await prisma.class.upsert({
-      where: { code: 'FAC-CLS-10' },
-      update: { academicYearId },
+      where: { academicYearId_code: { academicYearId, code: 'FAC-CLS-10' } },
+      update: {},
       create: {
         code: 'FAC-CLS-10',
-        name: 'Class 10 Faculty Portal',
+        name: 'Class 10',
+        order: 10,
+        educationLevel: 'SECONDARY',
         academicYearId,
-        departmentId: dept.id,
       },
     });
     classId = cls.id;
@@ -198,10 +187,9 @@ describe('Phase 7 — Complete Real Faculty Portal Integration Tests', () => {
       update: {},
       create: {
         code: 'SUB-FAC-101',
-        name: 'Advanced Programming',
+        name: 'Mathematics',
         type: 'THEORY',
         credits: 4.0,
-        departmentId: dept.id,
       },
     });
     subjectId = subj.id;
@@ -241,10 +229,10 @@ describe('Phase 7 — Complete Real Faculty Portal Integration Tests', () => {
       update: { sectionId: sec1.id },
       create: {
         userId: std1User.id,
+        campusId: '98001',
         admissionNumber: 'ADM-FAC-001',
         rollNumber: '101',
         academicYearId,
-        departmentId: dept.id,
         sectionId: sec1.id,
         status: 'ACTIVE',
       },
@@ -271,10 +259,10 @@ describe('Phase 7 — Complete Real Faculty Portal Integration Tests', () => {
       update: { sectionId: sec2.id },
       create: {
         userId: std2User.id,
+        campusId: '98002',
         admissionNumber: 'ADM-FAC-002',
         rollNumber: '102',
         academicYearId,
-        departmentId: dept.id,
         sectionId: sec2.id,
         status: 'ACTIVE',
       },

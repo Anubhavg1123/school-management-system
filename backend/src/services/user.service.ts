@@ -3,6 +3,7 @@ import { AppError } from '../middleware/errorHandler';
 import { AuditService } from './audit.service';
 import { hashPassword, validatePasswordStrength } from '../utils/password';
 import { UserRoleEnum, UserStatusEnum, RegistrationStatusEnum } from '../types';
+import { generateNextCampusId } from '../utils/id-generator';
 
 export class UserService {
   static async getUsers(query: {
@@ -11,7 +12,6 @@ export class UserService {
     search?: string;
     role?: string;
     status?: string;
-    departmentId?: string;
     userCategory?: string;
   }) {
     const page = query.page || 1;
@@ -49,14 +49,6 @@ export class UserService {
       };
     }
 
-    if (query.departmentId) {
-      where.userRoles = {
-        some: {
-          departmentId: query.departmentId,
-        },
-      };
-    }
-
     const [users, total] = await Promise.all([
       prisma.user.findMany({
         where,
@@ -79,6 +71,7 @@ export class UserService {
           emergencyContactPhone: true,
           userCategory: true,
           status: true,
+          activeRole: true,
           failedLoginAttempts: true,
           lockoutUntil: true,
           lastLoginAt: true,
@@ -86,7 +79,6 @@ export class UserService {
           userRoles: {
             include: {
               role: true,
-              department: true,
             },
           },
           facultyProfile: true,
@@ -129,6 +121,7 @@ export class UserService {
         idProofType: true,
         idProofNumber: true,
         status: true,
+        activeRole: true,
         failedLoginAttempts: true,
         lockoutUntil: true,
         lastLoginAt: true,
@@ -145,14 +138,9 @@ export class UserService {
                 },
               },
             },
-            department: true,
           },
         },
-        facultyProfile: {
-          include: {
-            department: true,
-          },
-        },
+        facultyProfile: true,
         nonFacultyProfile: true,
         studentProfile: {
           include: {
@@ -191,7 +179,6 @@ export class UserService {
       emergencyContactPhone?: string;
       userCategory?: string;
       role: string;
-      departmentId?: string;
       designation?: string;
       employeeCode?: string;
     },
@@ -203,9 +190,13 @@ export class UserService {
       throw new AppError('An account with this email already exists.', 409, 'EMAIL_EXISTS');
     }
 
-    const existingUsername = await prisma.user.findUnique({ where: { username: data.username.toLowerCase() } });
+    const existingUsername = await prisma.user.findFirst({ where: { username: data.username.toLowerCase() } });
     if (existingUsername) {
       throw new AppError('This username is already taken.', 409, 'USERNAME_TAKEN');
+    }
+
+    if (['HOD', 'CLASS_COORDINATOR'].includes(data.role)) {
+      throw new AppError(`Role '${data.role}' is deprecated or scoped per Section, not a global role.`, 400, 'INVALID_ROLE');
     }
 
     const targetRole = await prisma.role.findUnique({ where: { name: data.role } });
@@ -235,6 +226,7 @@ export class UserService {
           emergencyContactPhone: data.emergencyContactPhone || null,
           userCategory: data.userCategory || 'TEACHING_STAFF',
           status: UserStatusEnum.ACTIVE,
+          activeRole: data.role,
         },
       });
 
@@ -242,40 +234,27 @@ export class UserService {
         data: {
           userId: user.id,
           roleId: targetRole.id,
-          departmentId: data.departmentId || null,
           isPrimary: true,
           assignedBy: actorId,
         },
       });
 
-      if (data.role === UserRoleEnum.FACULTY || data.role === UserRoleEnum.HOD) {
-        if (!data.departmentId) {
-          throw new AppError('Department ID is required for Faculty or HOD users.', 400, 'DEPARTMENT_REQUIRED');
-        }
+      if (data.role === UserRoleEnum.FACULTY) {
         await tx.faculty.create({
           data: {
             userId: user.id,
             employeeCode: code,
-            departmentId: data.departmentId,
-            designation: data.designation || (data.role === UserRoleEnum.HOD ? 'HEAD_OF_DEPARTMENT' : 'ASST_PROFESSOR'),
-            isHod: data.role === UserRoleEnum.HOD,
+            designation: data.designation || 'TEACHER',
             status: 'ACTIVE',
           },
         });
-
-        if (data.role === UserRoleEnum.HOD) {
-          await tx.department.update({
-            where: { id: data.departmentId },
-            data: { hodUserId: user.id },
-          });
-        }
-      } else if (data.role === UserRoleEnum.NON_FACULTY) {
+      } else if (data.role === UserRoleEnum.NON_FACULTY || data.role === UserRoleEnum.OFFICE_ADMIN) {
         await tx.nonFacultyStaff.create({
           data: {
             userId: user.id,
             employeeCode: code,
-            jobTitle: data.designation || 'STAFF',
-            departmentOrUnit: data.departmentId || 'FACILITIES',
+            jobTitle: data.designation || (data.role === UserRoleEnum.OFFICE_ADMIN ? 'OFFICE_ADMIN' : 'STAFF'),
+            departmentOrUnit: data.role === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS',
             status: 'ACTIVE',
           },
         });
@@ -289,7 +268,7 @@ export class UserService {
       action: 'USER_CREATED_BY_ADMIN',
       entityType: 'User',
       entityId: result.id,
-      afterState: { email: result.email, role: data.role, dept: data.departmentId },
+      afterState: { email: result.email, role: data.role },
       ipAddress,
     });
 
@@ -353,7 +332,6 @@ export class UserService {
     userId: string,
     data: {
       role: string;
-      departmentId?: string;
       designation?: string;
       employeeOrAdmissionCode?: string;
       reason?: string;
@@ -370,14 +348,26 @@ export class UserService {
       throw new AppError('User not found.', 404, 'USER_NOT_FOUND');
     }
 
+    if (['HOD', 'CLASS_COORDINATOR'].includes(data.role)) {
+      throw new AppError(`Operational role '${data.role}' is invalid in School mode.`, 400, 'INVALID_ROLE');
+    }
+
     const targetRole = await prisma.role.findUnique({ where: { name: data.role } });
     if (!targetRole) {
       throw new AppError(`Operational role '${data.role}' is invalid.`, 400, 'INVALID_ROLE');
     }
 
     const previousRole = user.userRoles.find((r) => r.isPrimary)?.role.name || user.activeRole || null;
-    const deptId = data.departmentId || null;
     const code = data.employeeOrAdmissionCode || `ID-${Date.now().toString().slice(-6)}`;
+
+    const existingStudent =
+      data.role === UserRoleEnum.STUDENT
+        ? await prisma.student.findUnique({ where: { userId } })
+        : null;
+    const generatedCampusId =
+      data.role === UserRoleEnum.STUDENT && !existingStudent
+        ? await generateNextCampusId(actorId)
+        : null;
 
     await prisma.$transaction(async (tx) => {
       // 1. Clear old roles
@@ -388,7 +378,6 @@ export class UserService {
         data: {
           userId,
           roleId: targetRole.id,
-          departmentId: deptId,
           isPrimary: true,
           assignedBy: actorId,
         },
@@ -410,43 +399,22 @@ export class UserService {
           where: { id: reg.id },
           data: {
             status: RegistrationStatusEnum.APPROVED,
-            departmentId: deptId,
           },
         });
       }
 
       // 5. Create or update profile records
-      if (data.role === UserRoleEnum.FACULTY || data.role === UserRoleEnum.HOD) {
-        let finalDeptId = deptId;
-        if (!finalDeptId) {
-          const firstDept = await tx.department.findFirst({ where: { status: 'ACTIVE' } });
-          if (firstDept) finalDeptId = firstDept.id;
-          else {
-            const genDept = await tx.department.create({
-              data: {
-                code: 'GEN',
-                name: 'General Academics',
-                description: 'Default institutional academic division.',
-                status: 'ACTIVE',
-              },
-            });
-            finalDeptId = genDept.id;
-          }
-        }
+      if (data.role === UserRoleEnum.FACULTY) {
         await tx.faculty.upsert({
           where: { userId },
           update: {
-            departmentId: finalDeptId,
-            designation: data.designation || (data.role === UserRoleEnum.HOD ? 'HEAD_OF_DEPARTMENT' : 'ASST_PROFESSOR'),
-            isHod: data.role === UserRoleEnum.HOD,
+            designation: data.designation || 'TEACHER',
             status: 'ACTIVE',
           },
           create: {
             userId,
             employeeCode: code,
-            departmentId: finalDeptId,
-            designation: data.designation || (data.role === UserRoleEnum.HOD ? 'HEAD_OF_DEPARTMENT' : 'ASST_PROFESSOR'),
-            isHod: data.role === UserRoleEnum.HOD,
+            designation: data.designation || 'TEACHER',
             status: 'ACTIVE',
           },
         });
@@ -454,25 +422,26 @@ export class UserService {
         await tx.nonFacultyStaff.upsert({
           where: { userId },
           update: {
-            jobTitle: data.designation || (data.role === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE_ADMIN' : 'STAFF'),
-            departmentOrUnit: deptId || (data.role === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS'),
+            jobTitle: data.designation || (data.role === UserRoleEnum.OFFICE_ADMIN ? 'OFFICE_ADMIN' : 'STAFF'),
+            departmentOrUnit: data.role === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS',
             status: 'ACTIVE',
           },
           create: {
             userId,
             employeeCode: code,
-            jobTitle: data.designation || (data.role === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE_ADMIN' : 'STAFF'),
-            departmentOrUnit: deptId || (data.role === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS'),
+            jobTitle: data.designation || (data.role === UserRoleEnum.OFFICE_ADMIN ? 'OFFICE_ADMIN' : 'STAFF'),
+            departmentOrUnit: data.role === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS',
             status: 'ACTIVE',
           },
         });
-      } else if (data.role === UserRoleEnum.STUDENT) {
+      } else if (data.role === UserRoleEnum.STUDENT && generatedCampusId) {
         await tx.student.upsert({
           where: { userId },
           update: { status: 'ACTIVE' },
           create: {
             userId,
-            admissionNumber: code,
+            campusId: generatedCampusId,
+            admissionNumber: data.employeeOrAdmissionCode || `ADM-${generatedCampusId}`,
             status: 'ACTIVE',
           },
         });
@@ -505,7 +474,7 @@ export class UserService {
 
   static async assignRoles(
     id: string,
-    roles: Array<{ roleName: string; departmentId?: string; isPrimary?: boolean }>,
+    roles: Array<{ roleName: string; isPrimary?: boolean }>,
     actorId: string,
     ipAddress?: string,
     reason?: string
@@ -525,6 +494,9 @@ export class UserService {
 
     const previousRoles = user.userRoles.map((ur) => ur.role.name);
     const primaryRoleName = roles.find((r) => r.isPrimary)?.roleName || roles[0].roleName;
+    if (['HOD', 'CLASS_COORDINATOR'].includes(primaryRoleName)) {
+      throw new AppError(`Role '${primaryRoleName}' is invalid in School mode.`, 400, 'INVALID_ROLE');
+    }
 
     await prisma.$transaction(async (tx) => {
       // Clear old roles
@@ -541,10 +513,18 @@ export class UserService {
           data: {
             userId: id,
             roleId: roleRecord.id,
-            departmentId: r.departmentId || null,
-            isPrimary: r.isPrimary ?? false,
+            isPrimary: r.isPrimary ?? (r.roleName === primaryRoleName),
             assignedBy: actorId,
           },
+        });
+      }
+
+      // Sync linked registration request if awaiting role assignment
+      const reg = await tx.registrationRequest.findUnique({ where: { userId: id } });
+      if (reg && reg.status !== RegistrationStatusEnum.REJECTED) {
+        await tx.registrationRequest.update({
+          where: { id: reg.id },
+          data: { status: RegistrationStatusEnum.APPROVED },
         });
       }
 

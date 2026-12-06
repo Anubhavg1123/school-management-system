@@ -5,7 +5,7 @@ export const getMyPermissions = async () => {
   return response.data.data;
 };
 
-export const assignUserRole = async (payload: { targetUserId: string; roleName: string; departmentId?: string }) => {
+export const assignUserRole = async (payload: { targetUserId: string; roleName: string }) => {
   const response = await api.post('/permissions/assign-role', payload);
   return response.data.data;
 };
@@ -24,7 +24,6 @@ export const assignOperationalRole = async (
   userId: string,
   payload: {
     role: string;
-    departmentId?: string;
     designation?: string;
     employeeOrAdmissionCode?: string;
     reason?: string;

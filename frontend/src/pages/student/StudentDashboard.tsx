@@ -54,8 +54,8 @@ export const StudentDashboard: React.FC = () => {
           <h1 className="text-2xl sm:text-3xl font-extrabold">{student.fullName}</h1>
           <div className="flex flex-wrap gap-4 text-xs font-medium text-indigo-100 pt-1">
             <span>Admission No: <strong className="text-white">{student.admissionNumber}</strong></span>
+            <span>Campus ID: <strong className="text-white">{student.campusId || '—'}</strong></span>
             <span>Class: <strong className="text-white">{student.class} ({student.section})</strong></span>
-            <span>Department: <strong className="text-white">{student.department}</strong></span>
           </div>
         </div>
       </div>

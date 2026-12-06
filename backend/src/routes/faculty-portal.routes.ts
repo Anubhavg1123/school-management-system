@@ -17,7 +17,7 @@ const router = Router();
 
 // Protect all faculty endpoints
 router.use(requireAuth);
-router.use(requireRoles(['FACULTY', 'HOD', 'SUPER_ADMIN']));
+router.use(requireRoles(['FACULTY', 'SUPER_ADMIN']));
 
 // 1. Dashboard & Profile
 router.get('/dashboard', FacultyPortalController.getDashboard);

@@ -168,7 +168,6 @@ export class AttendanceService {
     limit?: number;
     date?: string;
     status?: string;
-    departmentId?: string;
     role?: string;
   }) {
     const page = query.page || 1;
@@ -179,12 +178,11 @@ export class AttendanceService {
     if (query.date) where.date = query.date;
     if (query.status) where.status = query.status;
 
-    if (query.departmentId || query.role) {
+    if (query.role) {
       where.user = {
         userRoles: {
           some: {
-            ...(query.departmentId ? { departmentId: query.departmentId } : {}),
-            ...(query.role ? { role: { name: query.role } } : {}),
+            role: { name: query.role },
           },
         },
       };
@@ -207,7 +205,6 @@ export class AttendanceService {
               userRoles: {
                 include: {
                   role: true,
-                  department: true,
                 },
               },
             },

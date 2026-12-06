@@ -12,7 +12,7 @@ export interface AlumniProfile {
   notes?: string;
   student?: {
     user?: { firstName: string; lastName: string; email: string; phone?: string };
-    department?: { name: string; code: string };
+    section?: { name: string; class?: { name: string } };
   };
 }
 

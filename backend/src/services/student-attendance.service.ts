@@ -1,8 +1,7 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
 import { AuditService } from './audit.service';
-
-const prisma = new PrismaClient();
+import { calculateAttendanceSummary, validateSchoolBypassReason } from '../utils/attendance-math';
 
 export class StudentAttendanceService {
   // ----------------------------------------------------
@@ -182,7 +181,6 @@ export class StudentAttendanceService {
     classId?: string;
     sectionId?: string;
     facultyId?: string;
-    departmentId?: string;
     academicYearId?: string;
     status?: string;
   }) {
@@ -193,9 +191,6 @@ export class StudentAttendanceService {
     if (filters.facultyId) where.facultyId = filters.facultyId;
     if (filters.status) where.status = filters.status;
     if (filters.academicYearId) where.academicYearId = filters.academicYearId;
-    if (filters.departmentId) {
-      where.class = { departmentId: filters.departmentId };
-    }
 
     return prisma.attendanceSlot.findMany({
       where,
@@ -214,11 +209,11 @@ export class StudentAttendanceService {
   // ----------------------------------------------------
   // 4. GET SLOT DETAILS & ENROLLED STUDENT ROSTER
   // ----------------------------------------------------
-  static async getSlotDetails(slotId: string, userCtx: { id: string; activeRole: string; departmentId?: string }) {
+  static async getSlotDetails(slotId: string, userCtx: { id: string; activeRole: string }) {
     const slot = await prisma.attendanceSlot.findUnique({
       where: { id: slotId },
       include: {
-        class: { include: { department: true } },
+        class: true,
         section: true,
         subject: true,
         faculty: { include: { user: true } },
@@ -250,10 +245,6 @@ export class StudentAttendanceService {
         if (!substitute) {
           throw new AppError('Authorization violation: You are not assigned to teach or substitute this class session.', 403, 'UNAUTHORIZED_SESSION');
         }
-      }
-    } else if (userCtx.activeRole === 'HOD' && userCtx.departmentId) {
-      if (slot.class.departmentId && slot.class.departmentId !== userCtx.departmentId) {
-        throw new AppError('Department authorization violation: Cannot access attendance sessions outside your department.', 403, 'DEPARTMENT_AUTHORIZATION_VIOLATION');
       }
     }
 
@@ -336,7 +327,7 @@ export class StudentAttendanceService {
       studentRecords: Array<{ studentId: string; status: string; remarks?: string }>;
       isFinalize?: boolean;
     },
-    userCtx: { id: string; activeRole: string; departmentId?: string },
+    userCtx: { id: string; activeRole: string },
     ipAddress?: string
   ) {
     const slot = await prisma.attendanceSlot.findUnique({
@@ -372,10 +363,6 @@ export class StudentAttendanceService {
         if (!substitute) {
           throw new AppError('Unauthorized: You are not assigned to take attendance for this session.', 403, 'UNAUTHORIZED_FACULTY');
         }
-      }
-    } else if (userCtx.activeRole === 'HOD' && userCtx.departmentId) {
-      if (slot.class.departmentId && slot.class.departmentId !== userCtx.departmentId) {
-        throw new AppError('Department authorization violation: Cannot submit attendance for another department.', 403, 'DEPARTMENT_AUTHORIZATION_VIOLATION');
       }
     }
 
@@ -422,12 +409,31 @@ export class StudentAttendanceService {
       const records = [];
       const absentEvents = [];
 
+      // Enforce active section enrollment eligibility (exclude LEFT/GRADUATED/INACTIVE students)
+      const requestedStudentIds = data.studentRecords.map((r) => r.studentId);
+      const validStudents = await tx.student.findMany({
+        where: {
+          id: { in: requestedStudentIds },
+          sectionId: slot.sectionId,
+          status: 'ACTIVE',
+        },
+        select: { id: true },
+      });
+      const validSet = new Set(validStudents.map((s) => s.id));
+
       for (const stdRec of data.studentRecords) {
         if (stdRec.status !== 'PRESENT' && stdRec.status !== 'ABSENT') {
           throw new AppError(
             `Invalid attendance status '${stdRec.status}'. Normal faculty roll call only allows PRESENT or ABSENT.`,
             400,
             'INVALID_ATTENDANCE_STATUS'
+          );
+        }
+        if (!validSet.has(stdRec.studentId)) {
+          throw new AppError(
+            `Student '${stdRec.studentId}' is either inactive/left institution or not enrolled in this section.`,
+            400,
+            'STUDENT_NOT_ACTIVE_IN_SECTION'
           );
         }
 
@@ -533,8 +539,7 @@ export class StudentAttendanceService {
       reviewNotes?: string;
     },
     reviewerId: string,
-    reviewerRole: string,
-    reviewerDeptId?: string,
+    _reviewerRole: string,
     ipAddress?: string
   ) {
     const correction = await prisma.studentAttendanceCorrection.findUnique({
@@ -556,13 +561,6 @@ export class StudentAttendanceService {
 
     if (correction.status !== 'PENDING') {
       throw new AppError(`Correction request is already ${correction.status.toLowerCase()}.`, 400, 'ALREADY_REVIEWED');
-    }
-
-    // Scoped authorization
-    if (reviewerRole === 'HOD' && reviewerDeptId) {
-      if (correction.studentAttendance.attendanceSlot.class.departmentId && correction.studentAttendance.attendanceSlot.class.departmentId !== reviewerDeptId) {
-        throw new AppError('Department authorization violation: Cannot review corrections outside your department.', 403, 'DEPARTMENT_AUTHORIZATION_VIOLATION');
-      }
     }
 
     const updatedCorrection = await prisma.$transaction(async (tx) => {
@@ -614,7 +612,7 @@ export class StudentAttendanceService {
       activityType: string;
       reason: string;
     },
-    userCtx: { id: string; activeRole: string; departmentId?: string },
+    userCtx: { id: string; activeRole: string },
     ipAddress?: string
   ) {
     const student = await prisma.student.findUnique({
@@ -625,54 +623,20 @@ export class StudentAttendanceService {
     if (!student) {
       throw new AppError('Student not found.', 404, 'STUDENT_NOT_FOUND');
     }
-
-    const validActivities = [
-      'SPORTS',
-      'ACADEMIC_EVENT',
-      'SCHOOL_EVENT',
-      'COMPETITION',
-      'OFFICIAL_SCHOOL_ACTIVITY',
-      'OTHER_SCHOOL_APPROVED_ACTIVITY',
-    ];
-
-    if (!validActivities.includes(data.activityType)) {
-      throw new AppError(
-        `Invalid activity type '${data.activityType}'. Allowed: ${validActivities.join(', ')}`,
-        400,
-        'INVALID_ACTIVITY_TYPE'
-      );
+    if (student.status !== 'ACTIVE') {
+      throw new AppError('Cannot apply school activity bypass for an inactive or left student.', 400, 'STUDENT_INACTIVE');
     }
 
+    try {
+      validateSchoolBypassReason(data.activityType, data.reason);
+    } catch (e: any) {
+      throw new AppError(e.message, 400, 'INVALID_BYPASS_REASON');
+    }
     const trimmedReason = (data.reason || '').trim();
-    if (trimmedReason.length < 5) {
-      throw new AppError(
-        'A mandatory explanation (at least 5 characters) must be provided for school activity bypass.',
-        400,
-        'EMPTY_BYPASS_REASON'
-      );
-    }
 
-    // Disallow casual or personal excuses
-    const forbiddenCasualRegex = /^\s*(personal|casual|unknown|personal\s+work|casual\s+leave|personal\s+reason)\s*$/i;
-    if (forbiddenCasualRegex.test(trimmedReason)) {
-      throw new AppError(
-        'Bypass requires a legitimate institution-approved academic/school activity reason. Personal or casual reasons are not permitted.',
-        400,
-        'INVALID_BYPASS_REASON'
-      );
-    }
-
-    // Role & Assignment Authorization Check
+    // Role & Assignment Authorization Check (Class Coordinator strictly scoped to assigned section)
     if (userCtx.activeRole === 'SUPER_ADMIN' || userCtx.activeRole === 'OFFICE_ADMIN') {
-      // Super Admin and Office Admin have institutional administrative authority
-    } else if (userCtx.activeRole === 'HOD') {
-      if (student.departmentId && userCtx.departmentId && student.departmentId !== userCtx.departmentId) {
-        throw new AppError(
-          'Department authorization violation: Cannot apply bypass for students outside your department.',
-          403,
-          'DEPARTMENT_AUTHORIZATION_VIOLATION'
-        );
-      }
+      // Principal and Office Admin hold institutional oversight
     } else if (userCtx.activeRole === 'FACULTY') {
       const faculty = await prisma.faculty.findUnique({ where: { userId: userCtx.id } });
       if (!faculty) {
@@ -684,9 +648,12 @@ export class StudentAttendanceService {
       }
 
       const section = await prisma.section.findUnique({ where: { id: student.sectionId } });
-      if (!section || section.coordinatorFacultyId !== faculty.id) {
+      const activeHist = await prisma.classCoordinatorHistory.findFirst({
+        where: { sectionId: student.sectionId, facultyId: faculty.id, status: 'ACTIVE' },
+      });
+      if (!section || !section.isActive || section.coordinatorFacultyId !== faculty.id || !activeHist) {
         throw new AppError(
-          'Authorization violation: Only the assigned Class Coordinator of this section or higher administrator can apply school activity bypass.',
+          'Authorization violation: Only the actively assigned Class Coordinator of this section (or Administrator) can apply school activity bypass.',
           403,
           'COORDINATOR_AUTHORIZATION_REQUIRED'
         );
@@ -907,7 +874,6 @@ export class StudentAttendanceService {
       include: {
         user: true,
         section: { include: { class: true } },
-        department: true,
       },
     });
 
@@ -976,9 +942,9 @@ export class StudentAttendanceService {
       }
     }
 
-    const totalEligible = attendances.length;
-    const totalPresentEligible = present + late + excused + bypass;
-    const overallPercentage = totalEligible > 0 ? Number(((totalPresentEligible / totalEligible) * 100).toFixed(2)) : 100;
+    const attSummary = calculateAttendanceSummary(attendances);
+    const totalEligible = attSummary.totalSessions;
+    const overallPercentage = attSummary.attendancePercentage;
 
     // Fetch minimum required percentage from system setting
     const thresholdSetting = await prisma.systemSetting.findUnique({
@@ -989,13 +955,14 @@ export class StudentAttendanceService {
     // Calculate subject-wise percentages
     const subjectBreakdown = Array.from(subjectMap.values()).map((s) => ({
       ...s,
-      percentage: s.total > 0 ? Number(((s.present / s.total) * 100).toFixed(2)) : 100,
+      percentage: s.total > 0 ? Number(((s.present / s.total) * 100).toFixed(1)) : 100,
       isLow: s.total > 0 && (s.present / s.total) * 100 < minimumThreshold,
     }));
 
     return {
       student: {
         id: student.id,
+        campusId: student.campusId,
         admissionNumber: student.admissionNumber,
         rollNumber: student.rollNumber,
         firstName: student.user.firstName,
@@ -1003,15 +970,15 @@ export class StudentAttendanceService {
         email: student.user.email,
         class: student.section?.class.name,
         section: student.section?.name,
-        department: student.department?.name,
       },
       stats: {
         totalSessions: totalEligible,
-        presentCount: present,
+        presentCount: attSummary.presentCount,
         lateCount: late,
         excusedCount: excused,
-        academicBypassCount: bypass,
-        absentCount: absent,
+        academicBypassCount: attSummary.academicBypassCount,
+        effectivePresentCount: attSummary.effectivePresentCount,
+        absentCount: attSummary.absentCount,
         overallPercentage,
         minimumThreshold,
         isLowAttendance: overallPercentage < minimumThreshold,
@@ -1024,13 +991,10 @@ export class StudentAttendanceService {
   // ----------------------------------------------------
   // 9. DAILY USER ATTENDANCE BREAKDOWN (FACULTY & STAFF)
   // ----------------------------------------------------
-  static async getDailyUserAttendanceSummary(filters: { date?: string; departmentId?: string; role?: string }) {
+  static async getDailyUserAttendanceSummary(filters: { date?: string; role?: string }) {
     const targetDate = filters.date || new Date().toISOString().split('T')[0];
 
     const whereUser: any = { status: 'ACTIVE' };
-    if (filters.departmentId) {
-      whereUser.userRoles = { some: { departmentId: filters.departmentId } };
-    }
     if (filters.role) {
       whereUser.activeRole = filters.role;
     }

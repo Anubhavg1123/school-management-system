@@ -25,7 +25,6 @@ export class CalendarEventController {
         category: req.query.category as string,
         isHoliday: req.query.isHoliday === 'true' ? true : req.query.isHoliday === 'false' ? false : undefined,
         role: user?.activeRole,
-        departmentId: req.query.departmentId as string,
       });
       return sendSuccess(res, { events: result });
     } catch (err) {

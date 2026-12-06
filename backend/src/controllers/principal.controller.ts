@@ -14,9 +14,9 @@ export class PrincipalController {
     return sendSuccess(res, summary, 200);
   }
 
-  static async getDepartmentOverview(req: AuthRequest, res: Response) {
-    const departments = await PrincipalService.getDepartmentOverview();
-    return sendSuccess(res, departments, 200);
+  static async getClassOverview(req: AuthRequest, res: Response) {
+    const classes = await PrincipalService.getClassOverview();
+    return sendSuccess(res, classes, 200);
   }
 
   static async searchGlobal(req: AuthRequest, res: Response) {

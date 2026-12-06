@@ -16,13 +16,13 @@ communicationRouter.use(requireAuth);
 
 communicationRouter.get(
   '/templates',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   (req, res, next) => CommunicationController.getTemplates(req, res).catch(next)
 );
 
 communicationRouter.post(
   '/whatsapp/send-template',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   (req, res, next) => CommunicationController.sendWhatsAppTemplate(req, res).catch(next)
 );
 

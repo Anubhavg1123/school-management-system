@@ -1,7 +1,6 @@
 export enum UserRoleEnum {
   SUPER_ADMIN = 'SUPER_ADMIN',
   OFFICE_ADMIN = 'OFFICE_ADMIN',
-  HOD = 'HOD',
   FACULTY = 'FACULTY',
   NON_FACULTY = 'NON_FACULTY',
   STUDENT = 'STUDENT',
@@ -40,6 +39,7 @@ export enum StudentStatusEnum {
   LEFT_INSTITUTION = 'LEFT_INSTITUTION',
   GRADUATED = 'GRADUATED',
   SUSPENDED = 'SUSPENDED',
+  ARCHIVED = 'ARCHIVED',
 }
 
 export enum StudentTransferTypeEnum {
@@ -47,7 +47,6 @@ export enum StudentTransferTypeEnum {
   SECTION_TRANSFER = 'SECTION_TRANSFER',
   PROMOTION = 'PROMOTION',
   STATUS_CHANGE = 'STATUS_CHANGE',
-  DEPT_TRANSFER = 'DEPT_TRANSFER',
 }
 
 export enum StudentDocumentTypeEnum {
@@ -213,47 +212,10 @@ export interface Role {
   description?: string | null;
 }
 
-export interface DepartmentHodHistory {
-  id: string;
-  departmentId: string;
-  hodUserId: string;
-  startDate: string;
-  endDate?: string | null;
-  status: string;
-  reason?: string | null;
-  assignedByUserId?: string | null;
-  createdAt: string;
-  hod?: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    email: string;
-  };
-}
-
-export interface Department {
-  id: string;
-  code: string;
-  name: string;
-  description?: string | null;
-  hodUserId?: string | null;
-  status: string;
-  hod?: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    email: string;
-  } | null;
-  hodHistory?: DepartmentHodHistory[];
-  subjects?: Subject[];
-  facultyMembers?: FacultyProfile[];
-  classes?: ClassItem[];
-  _count?: {
-    facultyMembers: number;
-    classes: number;
-    students?: number;
-    subjects?: number;
-  };
+export interface SchoolTimingsConfig {
+  schoolStartTime: string;
+  schoolEndTime: string;
+  workingDays: string[];
 }
 
 export interface FacultyProfile {
@@ -263,9 +225,7 @@ export interface FacultyProfile {
   designation?: string | null;
   qualification?: string | null;
   joiningDate?: string | null;
-  departmentId?: string | null;
   status?: string;
-  department?: Department | null;
   user?: User;
 }
 
@@ -287,7 +247,6 @@ export interface User {
   status: UserStatusEnum | string;
   roles: string[];
   activeRole: string;
-  departmentId?: string | null;
   permissions: string[];
   lastLoginAt?: string | null;
   failedLoginAttempts?: number;
@@ -296,7 +255,6 @@ export interface User {
   facultyProfile?: FacultyProfile | null;
   userRoles?: Array<{
     role: Role;
-    department?: { id: string; name: string; code: string } | null;
   }>;
 }
 
@@ -311,13 +269,11 @@ export interface RegistrationRequest {
   whatsAppNumber?: string | null;
   userCategory?: string;
   requestedRole: Role | any;
-  departmentId?: string | null;
   status: RegistrationStatusEnum | string;
   applicationNotes?: string | null;
   reviewNotes?: string | null;
   rejectionReason?: string | null;
   createdAt: string;
-  department?: Department | null;
   user: User;
 }
 
@@ -417,10 +373,8 @@ export interface Subject {
   name: string;
   type: SubjectTypeEnum | string;
   credits: number;
-  departmentId?: string | null;
   description?: string | null;
   status: string;
-  department?: Department | null;
   _count?: {
     classSubjects?: number;
     facultyAssignments?: number;
@@ -469,7 +423,9 @@ export interface TimeSlot {
   id: string;
   academicYearId: string;
   dayOfWeek: DayOfWeekEnum | string;
-  periodNumber: number;
+  sortOrder: number;
+  slotType?: 'TEACHING' | 'BREAK' | 'ASSEMBLY' | 'ACTIVITY' | string;
+  isActive?: boolean;
   name: string;
   startTime: string;
   endTime: string;
@@ -492,21 +448,20 @@ export interface FacultyAvailability {
 export interface TimetableEntry {
   id: string;
   academicYearId: string;
-  departmentId?: string | null;
   classId: string;
   sectionId: string;
-  subjectId: string;
-  facultyId: string;
-  roomId: string;
+  subjectId?: string | null;
+  facultyId?: string | null;
+  roomId?: string | null;
   timeSlotId: string;
   dayOfWeek: DayOfWeekEnum | string;
   status: TimetableStatusEnum | string;
   class: ClassItem;
   section: SectionItem;
-  subject: Subject;
-  room: Room;
+  subject?: Subject | null;
+  room?: Room | null;
   timeSlot: TimeSlot;
-  faculty: FacultyProfile;
+  faculty?: FacultyProfile | null;
 }
 
 export interface ExtraClassRequest {
@@ -568,9 +523,12 @@ export interface ClassItem {
   id: string;
   name: string;
   code: string;
-  departmentId?: string | null;
+  order?: number;
+  educationLevel?: string;
+  capacity?: number | null;
+  isActive?: boolean;
+  activeStudentCount?: number;
   academicYearId: string;
-  department?: Department | null;
   academicYear?: AcademicYear;
   sections?: SectionItem[];
   classSubjects?: ClassSubject[];
@@ -581,6 +539,7 @@ export interface SectionItem {
   classId: string;
   name: string;
   capacity: number;
+  isActive?: boolean;
   coordinatorFacultyId?: string | null;
   class?: ClassItem;
   coordinatorFaculty?: FacultyProfile | null;
@@ -595,8 +554,6 @@ export interface StudentTransferLog {
   studentId: string;
   fromAcademicYearId?: string | null;
   toAcademicYearId?: string | null;
-  fromDepartmentId?: string | null;
-  toDepartmentId?: string | null;
   fromClassId?: string | null;
   toClassId?: string | null;
   fromSectionId?: string | null;
@@ -650,13 +607,11 @@ export interface FeeStructure {
   name: string;
   academicYearId: string;
   classId?: string | null;
-  departmentId?: string | null;
   description?: string | null;
   status: string;
   createdAt?: string;
   academicYear?: AcademicYear;
   class?: ClassItem | null;
-  department?: Department | null;
   items?: FeeStructureItem[];
   _count?: {
     assignments: number;
@@ -787,6 +742,36 @@ export interface StudentFeeAssignment {
   payments?: Payment[];
 }
 
+export interface StudentAcademicEnrollment {
+  id: string;
+  studentId: string;
+  academicYearId: string;
+  classId: string;
+  sectionId?: string | null;
+  enrollmentNumber: string;
+  status: string;
+  startDate: string;
+  endDate?: string | null;
+  remarks?: string | null;
+  academicYear?: AcademicYear;
+  class?: ClassItem;
+  section?: SectionItem | null;
+}
+
+export interface TimetableAuditLogEntry {
+  id: string;
+  timetableEntryId?: string | null;
+  action: string;
+  academicYearId?: string | null;
+  classId?: string | null;
+  sectionId?: string | null;
+  performedByUserId: string;
+  previousState?: string | null;
+  newState?: string | null;
+  reason?: string | null;
+  createdAt: string;
+}
+
 export interface Student {
   id: string;
   userId: string;
@@ -795,7 +780,6 @@ export interface Student {
   enrollmentNumber?: string | null;
   rollNumber?: string | null;
   sectionId?: string | null;
-  departmentId?: string | null;
   academicYearId?: string | null;
   admissionDate?: string;
   dateOfBirth?: string | null;
@@ -828,7 +812,6 @@ export interface Student {
       code: string;
     };
   } | null;
-  department?: Department | null;
   academicYear?: AcademicYear | null;
   guardians?: Array<{
     id: string;
@@ -840,13 +823,15 @@ export interface Student {
     address?: string | null;
     isPrimary?: boolean;
   }>;
+  academicEnrollments?: StudentAcademicEnrollment[];
   transferHistory?: StudentTransferLog[];
   documents?: StudentDocument[];
   attendanceSummary?: {
     present: number;
-    late: number;
+    bypass?: number;
     absent: number;
     totalMarked: number;
+    attendancePercentage?: number;
   };
 }
 
@@ -879,21 +864,6 @@ export interface StudentFinancialProfile {
     upcomingAmount: number;
   };
   assignments: StudentFeeAssignment[];
-}
-
-export interface HodDashboardData {
-  department: Department;
-  stats: {
-    facultyCount: number;
-    studentCount: number;
-    classesCount: number;
-    subjectsCount: number;
-    activeLeavesCount: number;
-    pendingExtraClassesCount: number;
-  };
-  facultyMembers: FacultyProfile[];
-  activeLeaves: FacultyLeave[];
-  pendingExtraClasses: ExtraClassRequest[];
 }
 
 export interface FacultyAcademicDashboardData {

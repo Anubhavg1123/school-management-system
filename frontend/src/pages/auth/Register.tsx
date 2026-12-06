@@ -21,7 +21,6 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import { Department } from '../../types';
 
 export const Register: React.FC = () => {
   const navigate = useNavigate();
@@ -43,11 +42,9 @@ export const Register: React.FC = () => {
     emergencyContactPhone: '',
     userCategory: 'TEACHING_STAFF',
     requestedRole: 'FACULTY',
-    departmentId: '',
     applicationNotes: '',
   });
 
-  const [departments, setDepartments] = useState<Department[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorDetails, setErrorDetails] = useState<Array<{ field: string; message: string }> | null>(null);
@@ -61,18 +58,6 @@ export const Register: React.FC = () => {
   const passSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(formData.password);
   const passMatch = formData.password.length > 0 && formData.password === formData.confirmPassword;
   const isPasswordValid = passLength && passUpper && passLower && passNumber && passSpecial;
-
-  useEffect(() => {
-    // Load real departments from backend
-    academicApi
-      .getDepartments()
-      .then((res) => {
-        if (res.success && res.data) {
-          setDepartments(res.data);
-        }
-      })
-      .catch(console.error);
-  }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -139,7 +124,6 @@ export const Register: React.FC = () => {
         emergencyContactPhone: formData.emergencyContactPhone?.trim() || undefined,
         userCategory: formData.userCategory,
         requestedRole: formData.requestedRole,
-        departmentId: formData.departmentId || undefined,
         applicationNotes: formData.applicationNotes?.trim() || undefined,
       };
 
@@ -335,7 +319,7 @@ export const Register: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 3: Institutional Application & Department */}
+          {/* Section 3: Institutional Application Details */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2 pb-1 border-b border-slate-100">
               <Building2 className="w-4 h-4 text-brand-600" />
@@ -348,31 +332,18 @@ export const Register: React.FC = () => {
               <div className="space-y-0.5">
                 <span className="font-semibold">Institutional Role Governance Notice:</span>
                 <p className="text-[11px] text-indigo-700 leading-relaxed">
-                  You are registering under the category <span className="font-bold underline">{formData.userCategory.replace(/_/g, ' ')}</span>. Operational login roles (such as Office Administrator, Faculty Teacher, Security, Driver, Attender, or Student) and system permissions are formally assigned and activated by the Principal / Academic Office upon institutional verification.
+                  You are registering under the category <span className="font-bold underline">{formData.userCategory.replace(/_/g, ' ')}</span>. Operational login roles (such as Office Administrator, Faculty Teacher, Security, Driver, Attender, Parent, or Student) and permissions are formally assigned and activated by the Principal / Academic Office upon institutional verification.
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Select
-                label={formData.userCategory === 'TEACHING_STAFF' ? 'Academic Department Preference' : 'Assigned Unit / Department (Optional)'}
-                name="departmentId"
-                value={formData.departmentId}
-                onChange={handleChange}
-                options={[
-                  { value: '', label: 'Select Department / Unit (if applicable)' },
-                  ...departments.map((d) => ({ value: d.id, label: `${d.name} (${d.code})` })),
-                ]}
-              />
-
-              <Input
-                label="Prior Institutional ID / Employee Reference (if any)"
-                name="applicationNotes"
-                value={formData.applicationNotes}
-                onChange={handleChange}
-                placeholder="e.g. Previous Staff ID, Admission No, or Specialization"
-              />
-            </div>
+            <Input
+              label="Prior Institutional ID / Employee Reference (if any)"
+              name="applicationNotes"
+              value={formData.applicationNotes}
+              onChange={handleChange}
+              placeholder="e.g. Previous Staff ID, Admission No, or Teaching Subject"
+            />
           </div>
 
           {/* Section 4: Portal Credentials */}

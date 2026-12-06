@@ -142,7 +142,7 @@ export const ExamManagement: React.FC = () => {
                 <select value={examType} onChange={(e) => setExamType(e.target.value)} className="w-full mt-1 p-2.5 border rounded-xl text-sm">
                   <option value="UNIT_TEST">Unit Test</option>
                   <option value="MID_TERM">Mid-Term</option>
-                  <option value="SEMESTER">Semester Exam</option>
+                  <option value="TERM">Term Examination</option>
                   <option value="FINAL">Final Examination</option>
                   <option value="PRACTICAL">Practical / Viva</option>
                 </select>

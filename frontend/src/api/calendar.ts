@@ -10,7 +10,6 @@ export interface CalendarEvent {
   isHoliday: boolean;
   allDay: boolean;
   targetRoles: string;
-  departmentId?: string;
   venue?: string;
   capacity?: number;
   registeredCount: number;

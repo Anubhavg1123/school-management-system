@@ -7,14 +7,12 @@ export class ReportService {
     status?: string;
     classId?: string;
     sectionId?: string;
-    departmentId?: string;
     academicYearId?: string;
   }) {
     const where: any = {};
     if (filters.status) where.status = filters.status;
     if (filters.sectionId) where.sectionId = filters.sectionId;
     if (filters.classId) where.section = { classId: filters.classId };
-    if (filters.departmentId) where.departmentId = filters.departmentId;
     if (filters.academicYearId) where.academicYearId = filters.academicYearId;
 
     const students = await prisma.student.findMany({
@@ -23,7 +21,6 @@ export class ReportService {
       include: {
         user: true,
         academicYear: true,
-        department: true,
         section: {
           include: { class: true },
         },
@@ -46,6 +43,7 @@ export class ReportService {
       summary,
       rows: students.map((s) => ({
         id: s.id,
+        campusId: s.campusId,
         admissionNumber: s.admissionNumber,
         enrollmentNumber: s.enrollmentNumber || '—',
         fullName: `${s.user.firstName} ${s.user.lastName}`,
@@ -56,7 +54,6 @@ export class ReportService {
         dob: s.dateOfBirth ? s.dateOfBirth.toISOString().split('T')[0] : '—',
         className: s.section?.class.name || 'Unassigned',
         sectionName: s.section?.name || 'Unassigned',
-        departmentName: s.department?.name || '—',
         academicYear: s.academicYear?.name || '—',
         guardianName: s.guardians[0]?.fullName || '—',
         guardianPhone: s.guardians[0]?.phone || '—',
@@ -72,7 +69,6 @@ export class ReportService {
       where: academicYearId ? { academicYearId } : {},
       include: {
         academicYear: true,
-        department: true,
         sections: {
           include: {
             students: {
@@ -114,7 +110,6 @@ export class ReportService {
         className: c.name,
         classCode: c.code,
         academicYear: c.academicYear.name,
-        departmentName: c.department?.name || 'General',
         sections: sectionStats,
       };
     });
@@ -131,39 +126,7 @@ export class ReportService {
     };
   }
 
-  // 3. Department-wise Enrollment
-  static async getDepartmentWiseReport() {
-    const departments = await prisma.department.findMany({
-      include: {
-        hod: {
-          select: { firstName: true, lastName: true, email: true },
-        },
-        _count: {
-          select: { classes: true, facultyMembers: true },
-        },
-        students: {
-          select: { id: true, status: true },
-        },
-      },
-      orderBy: { name: 'asc' },
-    });
-
-    return departments.map((d) => {
-      const activeStudents = d.students.filter((s) => s.status === StudentStatusEnum.ACTIVE).length;
-      return {
-        departmentId: d.id,
-        departmentCode: d.code,
-        departmentName: d.name,
-        hodName: d.hod ? `${d.hod.firstName} ${d.hod.lastName}` : 'Unassigned',
-        facultyCount: d._count.facultyMembers,
-        classCount: d._count.classes,
-        totalStudents: d.students.length,
-        activeStudents,
-      };
-    });
-  }
-
-  // 4. Student Transfer & Status History Log
+  // 3. Student Transfer & Status History Log
   static async getTransferReport(limit = 100) {
     const logs = await prisma.studentTransferLog.findMany({
       take: limit,
@@ -199,7 +162,6 @@ export class ReportService {
       orderBy: { admissionDate: 'desc' },
       include: {
         academicYear: true,
-        department: true,
         section: { include: { class: true } },
       },
     });
@@ -216,11 +178,11 @@ export class ReportService {
       monthlyBreakdown: monthlyGroups,
       recentAdmissions: students.slice(0, 20).map((s) => ({
         id: s.id,
+        campusId: s.campusId,
         admissionNumber: s.admissionNumber,
         enrollmentNumber: s.enrollmentNumber || '—',
         className: s.section?.class.name || '—',
         sectionName: s.section?.name || '—',
-        department: s.department?.name || 'General',
         admissionDate: s.admissionDate.toISOString().split('T')[0],
         status: s.status,
       })),
@@ -428,7 +390,6 @@ export class ReportService {
     const faculty = await prisma.faculty.findMany({
       include: {
         user: { select: { firstName: true, lastName: true, email: true, phone: true, status: true } },
-        department: { select: { name: true } },
       },
       orderBy: { employeeCode: 'asc' },
     });
@@ -460,7 +421,6 @@ export class ReportService {
           name: `${f.user.firstName} ${f.user.lastName}`,
           email: f.user.email,
           phone: f.user.phone || '—',
-          department: f.department?.name || '—',
           designation: f.designation || '—',
           status: f.status,
           todayCheckIn: att?.checkInTime || '—',

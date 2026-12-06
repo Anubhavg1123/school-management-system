@@ -12,13 +12,10 @@ describe('Phase 12 — Complete Examination, Results & Academic Performance Test
   let adminUserId: string;
   let facultyToken: string;
   let facultyUserId: string;
-  let hodToken: string;
-  let hodUserId: string;
   let studentToken: string;
   let studentUserId: string;
 
   let academicYearId: string;
-  let departmentId: string;
   let classId: string;
   let sectionId: string;
   let subjectId: string;
@@ -49,23 +46,6 @@ describe('Phase 12 — Complete Examination, Results & Academic Performance Test
     if (!adminRole) adminRole = await prisma.role.create({ data: { name: 'SUPER_ADMIN', displayName: 'Super Admin' } });
     await prisma.userRole.create({ data: { userId: adminUserId, roleId: adminRole.id } });
     adminToken = generateTestToken({ userId: adminUserId, email: adminUser.email, roles: ['SUPER_ADMIN'], activeRole: 'SUPER_ADMIN' });
-
-    const hodUser = await prisma.user.create({
-      data: {
-        email: `hod-p12-${Date.now()}@school.edu`,
-        username: `hod_p12_${Date.now()}`,
-        passwordHash: 'hash',
-        firstName: 'HOD',
-        lastName: 'Science',
-        activeRole: 'HOD',
-        status: 'ACTIVE',
-      },
-    });
-    hodUserId = hodUser.id;
-    let hodRole = await prisma.role.findUnique({ where: { name: 'HOD' } });
-    if (!hodRole) hodRole = await prisma.role.create({ data: { name: 'HOD', displayName: 'HOD' } });
-    await prisma.userRole.create({ data: { userId: hodUserId, roleId: hodRole.id } });
-    hodToken = generateTestToken({ userId: hodUserId, email: hodUser.email, roles: ['HOD'], activeRole: 'HOD' });
 
     const facultyUser = await prisma.user.create({
       data: {
@@ -103,17 +83,12 @@ describe('Phase 12 — Complete Examination, Results & Academic Performance Test
 
     // 2. Academic Infrastructure
     const ay = await prisma.academicYear.create({
-      data: { name: `AY 2026-P12-${Date.now()}`, startDate: new Date('2026-01-01'), endDate: new Date('2026-12-31'), isCurrent: true },
+      data: { name: `AY 2026-P12-${Date.now()}`, startDate: new Date('2026-01-01'), endDate: new Date('2026-12-31'), isCurrent: true, enrollmentPrefix: '26' },
     });
     academicYearId = ay.id;
 
-    const dept = await prisma.department.create({
-      data: { code: `CS-P12-${Date.now()}`, name: 'Computer Science' },
-    });
-    departmentId = dept.id;
-
     const cls = await prisma.class.create({
-      data: { name: 'Grade 10', code: `CLS-P12-${Date.now()}`, academicYearId, departmentId },
+      data: { name: 'Class 10', code: `CLS-P12-${Date.now()}`, order: 10, educationLevel: 'SECONDARY', academicYearId },
     });
     classId = cls.id;
 
@@ -123,7 +98,7 @@ describe('Phase 12 — Complete Examination, Results & Academic Performance Test
     sectionId = sec.id;
 
     const subj = await prisma.subject.create({
-      data: { code: `CS101-P12-${Date.now()}`, name: 'Mathematics', type: 'THEORY', departmentId },
+      data: { code: `CS101-P12-${Date.now()}`, name: 'Mathematics', type: 'THEORY' },
     });
     subjectId = subj.id;
 
@@ -133,16 +108,16 @@ describe('Phase 12 — Complete Examination, Results & Academic Performance Test
     roomId = rm.id;
 
     const fac = await prisma.faculty.create({
-      data: { userId: facultyUserId, employeeCode: `EMP-P12-${Date.now()}`, departmentId, designation: 'ASST_PROFESSOR' },
+      data: { userId: facultyUserId, employeeCode: `EMP-P12-${Date.now()}`, designation: 'SENIOR_TEACHER' },
     });
     facultyId = fac.id;
 
     const std = await prisma.student.create({
       data: {
         userId: studentUserId,
+        campusId: `6${Date.now().toString().slice(-4)}`,
         admissionNumber: `ADM-P12-${Date.now()}`,
         academicYearId,
-        departmentId,
         sectionId,
         status: 'ACTIVE',
       },
@@ -200,7 +175,7 @@ describe('Phase 12 — Complete Examination, Results & Academic Performance Test
   it('3. Should reject room double-booking conflict', async () => {
     // Attempt to schedule another subject paper in same room at same date & time
     const otherSubj = await prisma.subject.create({
-      data: { code: `PHY-P12-${Date.now()}`, name: 'Physics', type: 'THEORY', departmentId },
+      data: { code: `PHY-P12-${Date.now()}`, name: 'Physics', type: 'THEORY' },
     });
 
     const res = await request(app)
@@ -287,10 +262,10 @@ describe('Phase 12 — Complete Examination, Results & Academic Performance Test
     studentMarksId = res.body.data[0].id;
   });
 
-  it('8. Should allow HOD to verify submitted subject marks', async () => {
+  it('8. Should allow Principal/Office Admin to verify submitted subject marks', async () => {
     const res = await request(app)
       .post(`/api/marks/verify/${examSubjectId}`)
-      .set('Authorization', `Bearer ${hodToken}`)
+      .set('Authorization', `Bearer ${adminToken}`)
       .send({
         action: 'VERIFIED',
       });
@@ -364,10 +339,10 @@ describe('Phase 12 — Complete Examination, Results & Academic Performance Test
     expect(reqRes.status).toBe(201);
     const corrId = reqRes.body.data.id;
 
-    // 2. HOD approves correction
+    // 2. Principal/Office approves correction
     const revRes = await request(app)
       .post(`/api/marks/corrections/${corrId}/review`)
-      .set('Authorization', `Bearer ${hodToken}`)
+      .set('Authorization', `Bearer ${adminToken}`)
       .send({ action: 'APPROVED' });
 
     expect(revRes.status).toBe(200);

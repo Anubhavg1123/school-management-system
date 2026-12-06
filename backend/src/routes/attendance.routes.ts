@@ -26,7 +26,7 @@ router.get('/my-records', AttendanceController.getMyRecords);
 // Administration & HOD Attendance overview
 router.get(
   '/records',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   AttendanceController.listRecords
 );
 
@@ -39,7 +39,7 @@ router.post(
 
 router.post(
   '/corrections/:id/review',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: reviewCorrectionSchema }),
   AttendanceController.reviewCorrection
 );

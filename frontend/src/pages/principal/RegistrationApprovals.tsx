@@ -11,7 +11,7 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
-import { RegistrationRequest, FacultyLeave, Department, AttendanceStatusEnum } from '../../types';
+import { RegistrationRequest, FacultyLeave, AttendanceStatusEnum } from '../../types';
 import {
   UserCheck,
   CheckCircle,
@@ -36,7 +36,6 @@ export const RegistrationApprovals: React.FC = () => {
 
   // Registrations state
   const [requests, setRequests] = useState<RegistrationRequest[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedReq, setSelectedReq] = useState<RegistrationRequest | null>(null);
 
@@ -44,7 +43,6 @@ export const RegistrationApprovals: React.FC = () => {
   const [isApproveOpen, setIsApproveOpen] = useState(false);
   const [approveRole, setApproveRole] = useState('OFFICE_ADMIN');
   const [approveStaffDesignation, setApproveStaffDesignation] = useState('OFFICE_SUPPORT');
-  const [approveDeptId, setApproveDeptId] = useState('');
   const [approveCode, setApproveCode] = useState('');
   const [approveDesignation, setApproveDesignation] = useState('');
   const [approveNotes, setApproveNotes] = useState('');
@@ -75,15 +73,13 @@ export const RegistrationApprovals: React.FC = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [pendingRegs, depts, pendingLeaves, recentData] = await Promise.all([
+      const [pendingRegs, pendingLeaves, recentData] = await Promise.all([
         registrationsApi.getPending(),
-        academicApi.getDepartments(),
         leaveApi.getPendingLeaves(),
         registrationsApi.getRecentlyReviewed(15),
       ]);
 
       if (pendingRegs.success && pendingRegs.data) setRequests(pendingRegs.data);
-      if (depts.success && depts.data) setDepartments(depts.data);
       if (pendingLeaves.success && pendingLeaves.data) setLeaves(pendingLeaves.data);
       if (recentData.success && recentData.data) {
         setRecentApproved(recentData.data.approved || []);
@@ -102,7 +98,6 @@ export const RegistrationApprovals: React.FC = () => {
 
   const openApproveModal = (req: RegistrationRequest) => {
     setSelectedReq(req);
-    setApproveDeptId(req.departmentId || '');
     setApproveCode(`ID-${Date.now().toString().slice(-5)}`);
     setApproveNotes('');
     setDeferRoleAssignment(false);
@@ -164,7 +159,6 @@ export const RegistrationApprovals: React.FC = () => {
 
       await registrationsApi.approve(selectedReq.id, {
         role: finalRole,
-        departmentId: approveDeptId || undefined,
         employeeOrAdmissionCode: approveCode || undefined,
         designation: finalDesignation || undefined,
         reviewerNotes: approveNotes || undefined,
@@ -341,11 +335,6 @@ export const RegistrationApprovals: React.FC = () => {
                           <span className="px-2.5 py-1 text-xs font-semibold rounded-md bg-slate-100 text-slate-800 border border-slate-200">
                             {r.user.userCategory ? r.user.userCategory.replace(/_/g, ' ') : 'APPLICANT'}
                           </span>
-                          {r.department && (
-                            <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-                              <Building2 className="w-3 h-3 text-slate-400" /> {r.department.name}
-                            </div>
-                          )}
                         </td>
                         <td className="p-3.5">
                           {isApprovedPendingRole ? (
@@ -452,11 +441,6 @@ export const RegistrationApprovals: React.FC = () => {
                           {l.user?.firstName} {l.user?.lastName}
                         </div>
                         <div className="text-slate-500 text-[11px]">{l.user?.email}</div>
-                        {l.user?.facultyProfile?.department && (
-                          <div className="text-[10px] text-brand-600 font-semibold">
-                            {l.user.facultyProfile.department.name}
-                          </div>
-                        )}
                       </td>
                       <td className="p-3.5">
                         <Badge variant="warning">{l.leaveType.replace(/_/g, ' ')}</Badge>
@@ -519,7 +503,7 @@ export const RegistrationApprovals: React.FC = () => {
                       </span>
                       <span className="ml-2 text-slate-500 text-[11px] font-mono">{a.user.email}</span>
                       <div className="text-[10px] text-slate-400 mt-0.5">
-                        Category: {a.user.userCategory} {a.department && `• ${a.department.name}`}
+                        Category: {a.user.userCategory}
                       </div>
                     </div>
                     <Badge variant="success">Approved</Badge>
@@ -664,7 +648,7 @@ export const RegistrationApprovals: React.FC = () => {
                     label="Academic Designation"
                     value={approveDesignation}
                     onChange={(e) => setApproveDesignation(e.target.value)}
-                    placeholder="e.g. Assistant Professor"
+                    placeholder="e.g. Senior Teacher"
                   />
                 )}
               </div>

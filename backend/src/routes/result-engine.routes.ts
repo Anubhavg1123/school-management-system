@@ -17,7 +17,7 @@ resultEngineRouter.use(requireAuth);
 
 resultEngineRouter.post(
   '/:examId/calculate',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   (req, res, next) => ResultEngineController.calculateResults(req, res).catch(next)
 );
 

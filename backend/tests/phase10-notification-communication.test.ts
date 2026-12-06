@@ -9,15 +9,12 @@ const app = createApp();
 
 describe('Phase 10 — Real-Time Notification, WhatsApp & Communication Platform Suite', () => {
   let superAdminToken: string;
-  let hodToken: string;
   let facultyToken: string;
   let studentToken: string;
 
   let superAdminUser: any;
-  let hodUser: any;
   let facultyUser: any;
   let studentUser: any;
-  let department: any;
   let classObj: any;
 
   let noticeId: string;
@@ -33,13 +30,7 @@ describe('Phase 10 — Real-Time Notification, WhatsApp & Communication Platform
     superAdminToken = adminLoginRes.body.data.tokens.accessToken;
     superAdminUser = adminLoginRes.body.data.user;
 
-    // 2. Fetch or setup HOD, Faculty, Student
-    department = await prisma.department.findFirst({ include: { hod: true } });
-    if (department?.hod) {
-      hodUser = department.hod;
-      hodToken = generateAccessToken({ userId: hodUser.id, email: hodUser.email, activeRole: 'HOD' });
-    }
-
+    // 2. Fetch or setup Faculty, Student
     const faculty = await prisma.faculty.findFirst({ include: { user: true } });
     if (faculty) {
       facultyUser = faculty.user;
@@ -105,13 +96,13 @@ describe('Phase 10 — Real-Time Notification, WhatsApp & Communication Platform
     expect(estRes.body.data.estimatedRecipients).toBeGreaterThanOrEqual(1);
   });
 
-  it('3. should create institution-wide notice as Super Admin and enforce role authorization for HOD/Faculty', async () => {
+  it('3. should create institution-wide notice as Super Admin and enforce role authorization for Faculty', async () => {
     const createRes = await request(app)
       .post('/api/notices')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
         title: 'Annual Founders Day & Sports Week 2026',
-        content: 'All departments and students are invited to celebrate Founders Day.',
+        content: 'All classes and students are invited to celebrate Founders Day.',
         noticeType: 'EVENT',
         priority: 'HIGH',
         targetAudience: 'ALL',
@@ -121,18 +112,18 @@ describe('Phase 10 — Real-Time Notification, WhatsApp & Communication Platform
     expect(createRes.body.data.title).toContain('Founders Day');
     noticeId = createRes.body.data.id;
 
-    // HOD attempting to issue institution-wide ALL notice -> 403 Forbidden
-    if (hodToken) {
-      const hodForbiddenRes = await request(app)
+    // Faculty attempting to issue institution-wide ALL notice -> 403 Forbidden
+    if (facultyToken) {
+      const facForbiddenRes = await request(app)
         .post('/api/notices')
-        .set('Authorization', `Bearer ${hodToken}`)
+        .set('Authorization', `Bearer ${facultyToken}`)
         .send({
           title: 'Unauthorised Institution Notice',
-          content: 'HOD trying to broadcast to ALL',
+          content: 'Teacher trying to broadcast to ALL',
           targetAudience: 'ALL',
         });
 
-      expect(hodForbiddenRes.status).toBe(403);
+      expect(facForbiddenRes.status).toBe(403);
     }
   });
 

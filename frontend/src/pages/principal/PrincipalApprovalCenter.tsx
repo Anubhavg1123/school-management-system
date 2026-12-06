@@ -80,7 +80,7 @@ export const PrincipalApprovalCenter: React.FC = () => {
                     Requester: {r.requestedByUser?.firstName} {r.requestedByUser?.lastName} ({r.requestedByUser?.email})
                   </h4>
                   <p className="text-xs text-gray-500">
-                    Entity: <span className="font-medium text-gray-700">{r.entityType}</span> (#{r.entityId}) | Department: {r.department?.name || 'Institution-wide'}
+                    Entity: <span className="font-medium text-gray-700">{r.entityType}</span> (#{r.entityId})
                   </p>
                   {r.reason && (
                     <p className="text-xs text-amber-700 bg-amber-50 p-2 rounded border border-amber-100 mt-2">

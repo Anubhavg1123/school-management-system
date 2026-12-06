@@ -3,7 +3,6 @@ import { Request } from 'express';
 export enum UserRoleEnum {
   SUPER_ADMIN = 'SUPER_ADMIN',
   OFFICE_ADMIN = 'OFFICE_ADMIN',
-  HOD = 'HOD',
   FACULTY = 'FACULTY',
   NON_FACULTY = 'NON_FACULTY',
   STUDENT = 'STUDENT',
@@ -42,6 +41,7 @@ export enum StudentStatusEnum {
   LEFT_INSTITUTION = 'LEFT_INSTITUTION',
   GRADUATED = 'GRADUATED',
   SUSPENDED = 'SUSPENDED',
+  ARCHIVED = 'ARCHIVED',
 }
 
 export enum StudentTransferTypeEnum {
@@ -49,7 +49,6 @@ export enum StudentTransferTypeEnum {
   SECTION_TRANSFER = 'SECTION_TRANSFER',
   PROMOTION = 'PROMOTION',
   STATUS_CHANGE = 'STATUS_CHANGE',
-  DEPT_TRANSFER = 'DEPT_TRANSFER',
 }
 
 export enum StudentDocumentTypeEnum {
@@ -204,7 +203,6 @@ export interface AuthenticatedUser {
   status: string;
   roles: string[];
   activeRole: string;
-  departmentId?: string | null;
   permissions: string[];
 }
 
@@ -218,7 +216,6 @@ export interface TokenPayload {
   username?: string | null;
   roles: string[];
   activeRole: string;
-  departmentId?: string | null;
 }
 
 export interface ApiResponse<T = any> {

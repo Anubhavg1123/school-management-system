@@ -16,13 +16,13 @@ router.get('/my-requests', LeaveController.getMyLeaves);
 // HOD & Principal / Super Admin can view and review pending leave applications
 router.get(
   '/pending',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN]),
   LeaveController.getPendingLeaves
 );
 
 router.post(
   '/:id/review',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN]),
   validateRequest({ body: reviewLeaveSchema }),
   LeaveController.reviewLeave
 );

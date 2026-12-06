@@ -7,7 +7,6 @@ const app = createApp();
 describe('Phase 4 — Financial & Student Fee Management Suite', () => {
   let adminToken: string;
   let officeToken: string;
-  let hodToken: string;
   let facultyToken: string;
 
   let academicYearId: string;
@@ -28,19 +27,7 @@ describe('Phase 4 — Financial & Student Fee Management Suite', () => {
     expect(adminRes.status).toBe(200);
     adminToken = adminRes.body.data.tokens.accessToken;
 
-    // 2. Setup Academic Hierarchy & Department
-    const deptRes = await request(app)
-      .post('/api/academic/departments')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        code: `FD${Date.now().toString().slice(-4)}`,
-        name: 'Finance Faculty Department',
-        description: 'Finance test department',
-      });
-    expect(deptRes.status).toBe(201);
-    const departmentId = deptRes.body.data.id;
-
-    // 3. Create Office Admin User & Token
+    // 2. Create Office Admin User & Token
     const officeEmail = `office.finance.${Date.now()}@school.edu`;
     const officeUserRes = await request(app)
       .post('/api/users')
@@ -65,33 +52,7 @@ describe('Phase 4 — Financial & Student Fee Management Suite', () => {
     expect(officeLogin.status).toBe(200);
     officeToken = officeLogin.body.data.tokens.accessToken;
 
-    // 4. Create HOD User & Token
-    const hodEmail = `hod.finance.${Date.now()}@school.edu`;
-    const hodUserRes = await request(app)
-      .post('/api/users')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        email: hodEmail,
-        username: `hod_fin_${Date.now().toString().slice(-4)}`,
-        password: 'Password@123!',
-        firstName: 'Gregory',
-        lastName: 'House',
-        userCategory: 'TEACHING_STAFF',
-        role: 'HOD',
-        departmentId,
-        whatsAppNumber: '+1-555-0301',
-      });
-    expect(hodUserRes.status).toBe(201);
-
-    const hodLogin = await request(app).post('/api/auth/login').send({
-      identifier: hodEmail,
-      password: 'Password@123!',
-      role: 'HOD',
-    });
-    expect(hodLogin.status).toBe(200);
-    hodToken = hodLogin.body.data.tokens.accessToken;
-
-    // 5. Create Faculty User & Token
+    // 3. Create Faculty User & Token
     const facultyEmail = `faculty.finance.${Date.now()}@school.edu`;
     const facultyUserRes = await request(app)
       .post('/api/users')
@@ -104,7 +65,6 @@ describe('Phase 4 — Financial & Student Fee Management Suite', () => {
         lastName: 'Keating',
         userCategory: 'TEACHING_STAFF',
         role: 'FACULTY',
-        departmentId,
         whatsAppNumber: '+1-555-0302',
       });
     expect(facultyUserRes.status).toBe(201);
@@ -117,7 +77,7 @@ describe('Phase 4 — Financial & Student Fee Management Suite', () => {
     expect(facultyLogin.status).toBe(200);
     facultyToken = facultyLogin.body.data.tokens.accessToken;
 
-    // 6. Setup Academic Year, Class, Section
+    // 4. Setup Academic Year, Class, Section
     const yrRes = await request(app)
       .post('/api/academic/years')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -125,6 +85,7 @@ describe('Phase 4 — Financial & Student Fee Management Suite', () => {
         name: `AY-${Date.now()}`,
         startDate: '2026-06-01T00:00:00.000Z',
         endDate: '2027-05-31T00:00:00.000Z',
+        enrollmentPrefix: '26',
         isCurrent: true,
       });
     academicYearId = yrRes.body.data.id;
@@ -133,8 +94,10 @@ describe('Phase 4 — Financial & Student Fee Management Suite', () => {
       .post('/api/academic/classes')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        name: `Finance Test Grade-${Date.now().toString().slice(-3)}`,
+        name: 'Class 8',
         code: `FTG-${Date.now().toString().slice(-4)}`,
+        order: 8,
+        educationLevel: 'MIDDLE',
         academicYearId,
       });
     classId = classRes.body.data.id;
@@ -337,14 +300,7 @@ describe('Phase 4 — Financial & Student Fee Management Suite', () => {
     expect(profileRes.body.data.summary.totalOutstanding).toBe(3000); // (5000 net - (2500 paid - 500 refunded)) = 3000
   });
 
-  it('7. should strictly block HOD, Faculty, and Non-Faculty from accessing financial endpoints (403 Forbidden)', async () => {
-    // HOD Attempt
-    const hodRes = await request(app)
-      .get('/api/fees/dashboard')
-      .set('Authorization', `Bearer ${hodToken}`);
-    expect(hodRes.status).toBe(403);
-    expect(hodRes.body.error.code).toBe('FORBIDDEN_ROLE');
-
+  it('7. should strictly block Faculty from accessing financial endpoints (403 Forbidden)', async () => {
     // Faculty Attempt
     const facultyRes = await request(app)
       .get(`/api/fees/student/${studentId}`)

@@ -16,7 +16,6 @@ export class AiInsightsController {
         query,
         userId: user.id,
         userRole: user.activeRole,
-        departmentId: user.departmentId,
       });
 
       return sendSuccess(res, result, 200);

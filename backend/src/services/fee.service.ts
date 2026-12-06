@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
 import { AuditService } from './audit.service';
 import {
@@ -8,8 +8,6 @@ import {
   PaymentStatusEnum,
   DiscountTypeEnum,
 } from '../types';
-
-const prisma = new PrismaClient();
 
 export class FeeService {
   // ----------------------------------------------------
@@ -40,18 +38,16 @@ export class FeeService {
   // ----------------------------------------------------
   // 2. FEE STRUCTURES
   // ----------------------------------------------------
-  static async getFeeStructures(filters?: { academicYearId?: string; classId?: string; departmentId?: string }) {
+  static async getFeeStructures(filters?: { academicYearId?: string; classId?: string }) {
     const where: any = {};
     if (filters?.academicYearId) where.academicYearId = filters.academicYearId;
     if (filters?.classId) where.classId = filters.classId;
-    if (filters?.departmentId) where.departmentId = filters.departmentId;
 
     return prisma.feeStructure.findMany({
       where,
       include: {
         academicYear: true,
         class: true,
-        department: true,
         items: {
           include: {
             feeCategory: true,
@@ -71,7 +67,6 @@ export class FeeService {
       include: {
         academicYear: true,
         class: true,
-        department: true,
         items: {
           include: {
             feeCategory: true,
@@ -100,7 +95,6 @@ export class FeeService {
       name: string;
       academicYearId: string;
       classId?: string;
-      departmentId?: string;
       description?: string;
       items: Array<{
         feeCategoryId: string;
@@ -129,7 +123,6 @@ export class FeeService {
           name: data.name.trim(),
           academicYearId: data.academicYearId,
           classId: data.classId || null,
-          departmentId: data.departmentId || null,
           description: data.description,
         },
       });
@@ -152,7 +145,6 @@ export class FeeService {
         include: {
           academicYear: true,
           class: true,
-          department: true,
           items: {
             include: { feeCategory: true },
           },
@@ -353,7 +345,6 @@ export class FeeService {
             include: {
               user: true,
               section: { include: { class: true } },
-              department: true,
             },
           },
           feeStructure: true,
@@ -497,7 +488,7 @@ export class FeeService {
 
     // Idempotency: Check duplicate transaction reference if supplied
     if (data.transactionReference && data.transactionReference.trim()) {
-      const existingRef = await prisma.payment.findUnique({
+      const existingRef = await prisma.payment.findFirst({
         where: { transactionReference: data.transactionReference.trim() },
       });
       if (existingRef) {
@@ -512,7 +503,7 @@ export class FeeService {
     const assignment = await prisma.studentFeeAssignment.findUnique({
       where: { id: data.feeAssignmentId },
       include: {
-        student: { include: { user: true, section: { include: { class: true } }, department: true } },
+        student: { include: { user: true, section: { include: { class: true } } } },
         academicYear: true,
         installments: { orderBy: { installmentNumber: 'asc' } },
         items: true,
@@ -772,7 +763,6 @@ export class FeeService {
       include: {
         user: true,
         section: { include: { class: true } },
-        department: true,
         academicYear: true,
       },
     });
@@ -945,7 +935,6 @@ export class FeeService {
 
   static async getOutstandingReport(filters?: {
     classId?: string;
-    departmentId?: string;
     status?: string;
     page?: number;
     limit?: number;
@@ -956,10 +945,8 @@ export class FeeService {
 
     const where: any = {};
     if (filters?.status) where.status = filters.status;
-    if (filters?.classId || filters?.departmentId) {
-      where.student = {};
-      if (filters.classId) where.student.section = { classId: filters.classId };
-      if (filters.departmentId) where.student.departmentId = filters.departmentId;
+    if (filters?.classId) {
+      where.student = { section: { classId: filters.classId } };
     }
 
     const [total, assignments] = await Promise.all([
@@ -973,7 +960,6 @@ export class FeeService {
             include: {
               user: true,
               section: { include: { class: true } },
-              department: true,
             },
           },
           feeStructure: true,
@@ -1001,13 +987,13 @@ export class FeeService {
       return {
         id: a.id,
         studentId: a.studentId,
+        campusId: a.student.campusId,
         admissionNumber: a.student.admissionNumber,
         studentName: `${a.student.user.firstName} ${a.student.user.lastName}`,
         email: a.student.user.email,
         phone: a.student.user.whatsAppNumber || a.student.user.phone || '',
         className: a.student.section?.class?.name || 'Unassigned',
         sectionName: a.student.section?.name || 'Unassigned',
-        departmentName: a.student.department?.name || 'General',
         feeStructureName: a.feeStructure.name,
         netPayable: a.netPayableAmount,
         totalPaid: a.totalPaidAmount,

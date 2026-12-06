@@ -20,7 +20,6 @@ export const createUserSchema = z.object({
   emergencyContactPhone: z.string().optional(),
   userCategory: z.enum(['TEACHING_STAFF', 'NON_TEACHING_STAFF', 'ADMINISTRATIVE', 'STUDENT', 'OTHER']).optional(),
   role: z.string().min(1, 'Role is required'),
-  departmentId: z.string().optional(),
   designation: z.string().optional(),
   employeeCode: z.string().optional(),
 });
@@ -47,7 +46,6 @@ export const assignRolesSchema = z.object({
   roles: z.array(
     z.object({
       roleName: z.string(),
-      departmentId: z.string().optional(),
       isPrimary: z.boolean().optional(),
     })
   ).min(1, 'At least one role must be provided'),
@@ -56,7 +54,6 @@ export const assignRolesSchema = z.object({
 
 export const assignOperationalRoleSchema = z.object({
   role: z.string().min(1, 'Operational role is required'),
-  departmentId: z.string().optional(),
   designation: z.string().optional(),
   employeeOrAdmissionCode: z.string().optional(),
   reason: z.string().optional(),
@@ -74,7 +71,6 @@ export class UserController {
       const search = req.query.search as string | undefined;
       const role = req.query.role as string | undefined;
       const status = req.query.status as string | undefined;
-      const departmentId = req.query.departmentId as string | undefined;
       const userCategory = req.query.userCategory as string | undefined;
 
       const result = await UserService.getUsers({
@@ -83,7 +79,6 @@ export class UserController {
         search,
         role,
         status,
-        departmentId,
         userCategory,
       });
 

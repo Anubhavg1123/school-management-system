@@ -38,7 +38,7 @@ export const MarksVerificationHub: React.FC = () => {
       <div className="border-b pb-4">
         <h1 className="text-2xl font-extrabold text-gray-900 flex items-center gap-2">
           <FileCheck className="w-7 h-7 text-indigo-600" />
-          HOD & Principal Marks Verification Hub
+          Principal & Office Marks Verification Hub
         </h1>
         <p className="text-sm text-gray-500 mt-1">
           Verify submitted subject marks batches and review post-publication marks correction requests.

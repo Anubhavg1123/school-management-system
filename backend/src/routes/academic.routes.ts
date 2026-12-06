@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import {
   AcademicController,
-  createDepartmentSchema,
-  updateDepartmentSchema,
-  assignHodSchema,
   createAcademicYearSchema,
   setAcademicYearStatusSchema,
   createClassSchema,
+  updateClassSchema,
+  setClassStatusSchema,
   createSectionSchema,
+  updateSectionSchema,
+  setSectionStatusSchema,
   assignCoordinatorSchema,
   createSubjectSchema,
   updateSubjectSchema,
@@ -17,6 +18,8 @@ import {
   updateRoomSchema,
   createTimeSlotSchema,
   updateTimeSlotSchema,
+  reorderTimeSlotsSchema,
+  schoolTimingsSchema,
   setFacultyAvailabilitySchema,
   createTimetableEntrySchema,
   generateTimetableGridSchema,
@@ -26,6 +29,8 @@ import {
   reviewExtraClassSchema,
   assignSubstituteSchema,
   admitStudentSchema,
+  updateStudentSchema,
+  updateGuardianSchema,
   transferStudentSchema,
   updateStudentStatusSchema,
   uploadDocumentSchema,
@@ -37,35 +42,18 @@ import { UserRoleEnum } from '../types';
 
 const router = Router();
 
-// Public department listing for registration and portal views
-router.get('/departments', AcademicController.listDepartments);
-
 router.use(requireAuth);
 
 // ----------------------------------------------------
-// 1. DEPARTMENTS & HOD MANAGEMENT
+// 1. SCHOOL TIMINGS & SETTINGS
 // ----------------------------------------------------
-router.get('/departments/:id', AcademicController.getDepartmentById);
-
-router.post(
-  '/departments',
-  requireRoles([UserRoleEnum.SUPER_ADMIN]),
-  validateRequest({ body: createDepartmentSchema }),
-  AcademicController.createDepartment
-);
+router.get('/school-timings', AcademicController.getSchoolTimings);
 
 router.put(
-  '/departments/:id',
-  requireRoles([UserRoleEnum.SUPER_ADMIN]),
-  validateRequest({ body: updateDepartmentSchema }),
-  AcademicController.updateDepartment
-);
-
-router.post(
-  '/departments/:id/assign-hod',
-  requireRoles([UserRoleEnum.SUPER_ADMIN]),
-  validateRequest({ body: assignHodSchema }),
-  AcademicController.assignDepartmentHod
+  '/school-timings',
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
+  validateRequest({ body: schoolTimingsSchema }),
+  AcademicController.updateSchoolTimings
 );
 
 // ----------------------------------------------------
@@ -99,6 +87,20 @@ router.post(
   AcademicController.createClass
 );
 
+router.put(
+  '/classes/:id',
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
+  validateRequest({ body: updateClassSchema }),
+  AcademicController.updateClass
+);
+
+router.patch(
+  '/classes/:id/status',
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
+  validateRequest({ body: setClassStatusSchema }),
+  AcademicController.setClassStatus
+);
+
 router.get('/sections', AcademicController.listSections);
 
 router.post(
@@ -108,22 +110,36 @@ router.post(
   AcademicController.createSection
 );
 
+router.put(
+  '/sections/:id',
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
+  validateRequest({ body: updateSectionSchema }),
+  AcademicController.updateSection
+);
+
+router.patch(
+  '/sections/:id/status',
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
+  validateRequest({ body: setSectionStatusSchema }),
+  AcademicController.setSectionStatus
+);
+
 router.post(
   '/sections/:id/assign-coordinator',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: assignCoordinatorSchema }),
   AcademicController.assignCoordinator
 );
 
 router.post(
   '/sections/:id/unassign-coordinator',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   AcademicController.unassignCoordinator
 );
 
 router.get(
   '/sections/:id/coordinator-history',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   AcademicController.getCoordinatorHistory
 );
 
@@ -148,7 +164,7 @@ router.put(
 
 router.post(
   '/classes/:classId/subjects',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: assignClassSubjectsSchema }),
   AcademicController.assignClassSubjects
 );
@@ -160,7 +176,7 @@ router.get('/classes/:classId/subjects', AcademicController.getClassSubjects);
 // ----------------------------------------------------
 router.post(
   '/faculty/assign-subject',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: assignFacultySubjectSchema }),
   AcademicController.assignFacultySubject
 );
@@ -169,7 +185,7 @@ router.get('/faculty/assignments', AcademicController.listFacultyAssignments);
 
 router.delete(
   '/faculty/assignments/:id',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   AcademicController.deleteFacultyAssignment
 );
 
@@ -215,9 +231,10 @@ router.delete(
 );
 
 router.post(
-  '/time-slots/generate-defaults',
+  '/time-slots/reorder',
   requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
-  AcademicController.generateDefaultTimeSlots
+  validateRequest({ body: reorderTimeSlotsSchema }),
+  AcademicController.reorderTimeSlots
 );
 
 // ----------------------------------------------------
@@ -227,7 +244,7 @@ router.get('/faculty/:facultyId/availability', AcademicController.getFacultyAvai
 
 router.post(
   '/faculty/availability',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   validateRequest({ body: setFacultyAvailabilitySchema }),
   AcademicController.setFacultyAvailability
 );
@@ -236,37 +253,43 @@ router.post(
 // 8. TIMETABLE
 // ----------------------------------------------------
 router.get('/timetable', AcademicController.getTimetable);
+router.get('/timetable/view', AcademicController.getTimetableView);
+router.get(
+  '/timetable/audit-logs',
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
+  AcademicController.getTimetableAuditLogs
+);
 
 router.post(
   '/timetable',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: createTimetableEntrySchema }),
   AcademicController.createTimetableEntry
 );
 
 router.post(
   '/timetable/generate-grid',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: generateTimetableGridSchema }),
   AcademicController.generateTimetableGrid
 );
 
 router.put(
   '/timetable/:id',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: updateTimetableEntrySchema }),
   AcademicController.updateTimetableEntry
 );
 
 router.delete(
   '/timetable/:id',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   AcademicController.deleteTimetableEntry
 );
 
 router.post(
   '/timetable/conflicts/check',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   validateRequest({ body: checkTimetableConflictsSchema }),
   AcademicController.checkConflicts
 );
@@ -276,7 +299,7 @@ router.post(
 // ----------------------------------------------------
 router.post(
   '/extra-classes',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   validateRequest({ body: requestExtraClassSchema }),
   AcademicController.requestExtraClass
 );
@@ -285,7 +308,7 @@ router.get('/extra-classes', AcademicController.listExtraClasses);
 
 router.post(
   '/extra-classes/:id/review',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: reviewExtraClassSchema }),
   AcademicController.reviewExtraClass
 );
@@ -295,7 +318,7 @@ router.post(
 // ----------------------------------------------------
 router.post(
   '/substitute-faculty',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: assignSubstituteSchema }),
   AcademicController.assignSubstitute
 );
@@ -306,14 +329,8 @@ router.get('/substitute-faculty', AcademicController.listSubstitutes);
 // 11. DASHBOARDS
 // ----------------------------------------------------
 router.get(
-  '/dashboard/hod/:departmentId?',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.HOD]),
-  AcademicController.getHodDashboard
-);
-
-router.get(
   '/dashboard/faculty',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.FACULTY, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.FACULTY]),
   AcademicController.getFacultyAcademicDashboard
 );
 
@@ -328,6 +345,20 @@ router.post(
   requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: admitStudentSchema }),
   AcademicController.admitStudent
+);
+
+router.put(
+  '/students/:id',
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
+  validateRequest({ body: updateStudentSchema }),
+  AcademicController.updateStudent
+);
+
+router.put(
+  '/students/:id/guardians/:guardianId',
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
+  validateRequest({ body: updateGuardianSchema }),
+  AcademicController.updateGuardian
 );
 
 router.post(
@@ -349,6 +380,11 @@ router.post(
   requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   validateRequest({ body: uploadDocumentSchema }),
   AcademicController.uploadDocument
+);
+
+router.get(
+  '/students/:id/documents/:docId/download',
+  AcademicController.downloadDocument
 );
 
 export default router;

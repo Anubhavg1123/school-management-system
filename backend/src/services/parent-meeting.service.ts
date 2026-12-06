@@ -77,7 +77,6 @@ export class ParentMeetingService {
         faculty: {
           include: {
             user: { select: { id: true, firstName: true, lastName: true, email: true } },
-            department: { select: { name: true, code: true } },
           },
         },
         bookings: {

@@ -13,14 +13,13 @@ const createStudentSchema = z.object({
   address: z.string().optional(),
   guardianName: z.string().min(1, 'Guardian name required'),
   guardianRelationship: z.string().min(1, 'Guardian relationship required'),
-  guardianWhatsAppNumber: z.string().optional().default(''),
+  guardianWhatsAppNumber: z.string().min(6, 'Parent/Guardian WhatsApp number is required'),
   guardianAltPhone: z.string().optional(),
   guardianEmail: z.string().optional(),
   admissionNumber: z.string().optional(),
   enrollmentNumber: z.string().optional(),
   classId: z.string().optional(),
   sectionId: z.string().min(1, 'Section required'),
-  departmentId: z.string().optional(),
   academicYearId: z.string().optional(),
 });
 

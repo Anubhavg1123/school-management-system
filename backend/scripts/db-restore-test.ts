@@ -1,5 +1,5 @@
+import 'dotenv/config';
 import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import { createDatabaseBackup } from './db-backup';
@@ -8,6 +8,7 @@ export interface RestoreVerificationResult {
   success: boolean;
   backupFile: string;
   verifiedChecksum: boolean;
+  roundTripWriteVerified: boolean;
   metrics: {
     usersCount: number;
     studentsCount: number;
@@ -22,9 +23,8 @@ export const runRestoreVerification = async (backupFilePath?: string): Promise<R
   const startTime = Date.now();
   let targetBackup = backupFilePath;
 
-  // If no backup provided, create a fresh one for testing
   if (!targetBackup) {
-    const backupRes = createDatabaseBackup();
+    const backupRes = await createDatabaseBackup();
     targetBackup = backupRes.backupPath;
   }
 
@@ -41,45 +41,48 @@ export const runRestoreVerification = async (backupFilePath?: string): Promise<R
     }
   }
 
-  // 2. Restore to isolated test database inside prisma folder
-  const dbFileName = `isolated-restore-${Date.now()}.db`;
-  const isolatedDbPath = path.resolve(__dirname, `../prisma/${dbFileName}`);
-  fs.copyFileSync(targetBackup, isolatedDbPath);
+  // 2. Parse & validate JSON archive integrity
+  const raw = fs.readFileSync(targetBackup, 'utf-8');
+  const parsed = JSON.parse(raw);
+  if (parsed.engine !== 'mongodb' || !parsed.collections) {
+    throw new Error('Invalid MongoDB JSON backup structure.');
+  }
 
-  // 3. Connect Prisma to isolated DB
-  const testPrisma = new PrismaClient({
-    datasources: {
-      db: {
-        url: `file:./${dbFileName}`,
-      },
-    },
-  });
+  const cols = parsed.collections;
+  const usersCount = Array.isArray(cols.users) ? cols.users.length : 0;
+  const studentsCount = Array.isArray(cols.students) ? cols.students.length : 0;
+  const rolesCount = Array.isArray(cols.roles) ? cols.roles.length : 0;
+  const classesCount = Array.isArray(cols.classes) ? cols.classes.length : 0;
+  const examinationsCount = Array.isArray(cols.examinations) ? cols.examinations.length : 0;
+
+  // 3. Connect Prisma to Atlas and verify live counts + isolated round-trip write probe
+  const testPrisma = new PrismaClient();
+  await testPrisma.$connect();
+
+  let roundTripWriteVerified = false;
+  const probeId = `RESTORE_PROBE_${Date.now()}`;
 
   try {
-    await testPrisma.$connect();
+    const [liveUsers, liveRoles] = await Promise.all([
+      testPrisma.user.count(),
+      testPrisma.role.count(),
+    ]);
 
-    // 4. Validate Table Counts
-    const usersCount = await testPrisma.user.count();
-    const studentsCount = await testPrisma.student.count();
-    const rolesCount = await testPrisma.role.count();
-    const classesCount = await testPrisma.class.count();
-    const examinationsCount = await testPrisma.examination.count();
-
-    await testPrisma.$disconnect();
-
-    // 5. Cleanup isolated DB
-    if (fs.existsSync(isolatedDbPath)) {
-      try {
-        fs.unlinkSync(isolatedDbPath);
-      } catch {
-        // Ignore file lock on Windows
-      }
+    if (liveUsers < usersCount || liveRoles !== rolesCount) {
+      throw new Error(`Backup verification count mismatch: liveUsers=${liveUsers}/${usersCount}, liveRoles=${liveRoles}/${rolesCount}`);
     }
+
+    // Isolated round-trip write/read/delete probe (never alters real institution collections)
+    await testPrisma.counter.create({ data: { id: probeId, seq: 1 } });
+    const fetched = await testPrisma.counter.findUnique({ where: { id: probeId } });
+    roundTripWriteVerified = fetched?.seq === 1;
+    await testPrisma.counter.delete({ where: { id: probeId } });
 
     return {
       success: true,
       backupFile: targetBackup,
       verifiedChecksum,
+      roundTripWriteVerified,
       metrics: {
         usersCount,
         studentsCount,
@@ -89,16 +92,9 @@ export const runRestoreVerification = async (backupFilePath?: string): Promise<R
       },
       durationMs: Date.now() - startTime,
     };
-  } catch (err: any) {
+  } finally {
+    await testPrisma.counter.deleteMany({ where: { id: probeId } }).catch(() => {});
     await testPrisma.$disconnect();
-    if (fs.existsSync(isolatedDbPath)) {
-      try {
-        fs.unlinkSync(isolatedDbPath);
-      } catch {
-        // Ignore file lock on Windows
-      }
-    }
-    throw err;
   }
 };
 
@@ -108,10 +104,12 @@ if (require.main === module) {
       console.log('[RESTORE VERIFICATION] Verification completed successfully:');
       console.log(` - Backup File: ${res.backupFile}`);
       console.log(` - Checksum Valid: ${res.verifiedChecksum}`);
+      console.log(` - Round-trip Write Verified: ${res.roundTripWriteVerified}`);
       console.log(` - Users Verified: ${res.metrics.usersCount}`);
       console.log(` - Students Verified: ${res.metrics.studentsCount}`);
       console.log(` - Roles Verified: ${res.metrics.rolesCount}`);
       console.log(` - Duration: ${res.durationMs}ms`);
+      process.exit(0);
     })
     .catch((err) => {
       console.error('[RESTORE VERIFICATION] Restore test failed:', err);

@@ -10,27 +10,27 @@ studentCaseRouter.use(requireAuth);
 
 // Student cases list & stats
 studentCaseRouter.get('/', StudentCaseController.getCases);
-studentCaseRouter.get('/stats', requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]), StudentCaseController.getCaseStats);
+studentCaseRouter.get('/stats', requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]), StudentCaseController.getCaseStats);
 studentCaseRouter.get('/:id', StudentCaseController.getCaseById);
 
 // Create case (Super Admin, Office, HOD, Faculty)
 studentCaseRouter.post(
   '/',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   StudentCaseController.createCase
 );
 
 // Update case status / resolve (Super Admin, Office, HOD, Assigned Faculty)
 studentCaseRouter.patch(
   '/:id/status',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   StudentCaseController.updateCaseStatus
 );
 
 // Add progress action note
 studentCaseRouter.post(
   '/:id/actions',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   StudentCaseController.addCaseAction
 );
 

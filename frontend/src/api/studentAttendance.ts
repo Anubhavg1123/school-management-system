@@ -22,7 +22,6 @@ export const studentAttendanceApi = {
     classId?: string;
     sectionId?: string;
     facultyId?: string;
-    departmentId?: string;
     academicYearId?: string;
     status?: string;
   }) => {
@@ -141,7 +140,7 @@ export const studentAttendanceApi = {
     return res.data;
   },
 
-  getDailySummary: async (filters?: { date?: string; departmentId?: string; role?: string }) => {
+  getDailySummary: async (filters?: { date?: string; role?: string }) => {
     const res = await api.get<ApiResponse<any>>('/student-attendance/daily-summary', {
       params: filters,
     });

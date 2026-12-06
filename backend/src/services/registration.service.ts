@@ -2,13 +2,13 @@ import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
 import { AuditService } from './audit.service';
 import { RegistrationStatusEnum, UserRoleEnum, UserStatusEnum } from '../types';
+import { generateNextCampusId } from '../utils/id-generator';
 
 export class RegistrationService {
   static async getPendingRegistrations(query: {
     page?: number;
     limit?: number;
     roleId?: string;
-    departmentId?: string;
     includeUnderReview?: boolean;
   }) {
     const page = query.page || 1;
@@ -22,7 +22,6 @@ export class RegistrationService {
     };
 
     if (query.roleId) where.requestedRoleId = query.roleId;
-    if (query.departmentId) where.departmentId = query.departmentId;
 
     const [requests, total] = await Promise.all([
       prisma.registrationRequest.findMany({
@@ -58,7 +57,6 @@ export class RegistrationService {
             },
           },
           requestedRole: true,
-          department: true,
         },
       }),
       prisma.registrationRequest.count({ where }),
@@ -108,7 +106,6 @@ export class RegistrationService {
           },
         },
         requestedRole: true,
-        department: true,
         approvalRecords: {
           include: {
             reviewer: {
@@ -188,7 +185,6 @@ export class RegistrationService {
     id: string;
     reviewerId: string;
     role?: string;
-    departmentId?: string;
     employeeOrAdmissionCode?: string;
     designation?: string;
     reviewerNotes?: string;
@@ -207,15 +203,28 @@ export class RegistrationService {
       throw new AppError('Cannot approve a rejected registration request.', 400, 'ALREADY_PROCESSED');
     }
 
-    const deptId = params.departmentId || reg.departmentId || null;
-    const targetRoleName = params.role || reg.requestedRole?.name || null;
+    const rawRoleName = (params.role || '').trim().toUpperCase();
+    const targetRoleName = rawRoleName === 'ADMINISTRATIVE' ? 'OFFICE_ADMIN' : (rawRoleName || null);
 
     // CASE A: Role is provided -> Approve & Activate Account immediately
     if (targetRoleName) {
+      if (['HOD', 'CLASS_COORDINATOR'].includes(targetRoleName)) {
+        throw new AppError(`Role '${targetRoleName}' cannot be assigned as a global login role.`, 400, 'INVALID_ROLE');
+      }
+
       const targetRole = await prisma.role.findUnique({ where: { name: targetRoleName } });
       if (!targetRole) {
         throw new AppError(`Operational role '${targetRoleName}' is invalid.`, 400, 'INVALID_ROLE');
       }
+
+      const existingStudent =
+        targetRoleName === UserRoleEnum.STUDENT
+          ? await prisma.student.findUnique({ where: { userId: reg.userId } })
+          : null;
+      const generatedCampusId =
+        targetRoleName === UserRoleEnum.STUDENT && !existingStudent
+          ? await generateNextCampusId(params.reviewerId)
+          : null;
 
       await prisma.$transaction(async (tx) => {
         // 1. Update Registration Request
@@ -223,7 +232,6 @@ export class RegistrationService {
           where: { id: reg.id },
           data: {
             status: RegistrationStatusEnum.APPROVED,
-            departmentId: deptId,
             reviewerNotes: params.reviewerNotes || 'Application verified and operational role assigned.',
             reviewedByUserId: params.reviewerId,
             reviewedAt: new Date(),
@@ -255,7 +263,6 @@ export class RegistrationService {
           data: {
             userId: reg.userId,
             roleId: targetRole.id,
-            departmentId: deptId,
             isPrimary: true,
             assignedBy: params.reviewerId,
           },
@@ -264,71 +271,44 @@ export class RegistrationService {
         // 5. Create specific profile records
         const code = params.employeeOrAdmissionCode || `ID-${Date.now().toString().slice(-6)}`;
 
-        if (targetRoleName === UserRoleEnum.FACULTY || targetRoleName === UserRoleEnum.HOD) {
-          let finalDeptId = deptId;
-          if (!finalDeptId) {
-            const firstDept = await tx.department.findFirst({ where: { status: 'ACTIVE' } });
-            if (firstDept) {
-              finalDeptId = firstDept.id;
-            } else {
-              const genDept = await tx.department.create({
-                data: {
-                  code: 'GEN',
-                  name: 'General Academics',
-                  description: 'Default institutional academic division.',
-                  status: 'ACTIVE',
-                },
-              });
-              finalDeptId = genDept.id;
-            }
-          }
+        if (targetRoleName === UserRoleEnum.FACULTY) {
           await tx.faculty.upsert({
             where: { userId: reg.userId },
             update: {
-              departmentId: finalDeptId,
-              designation: params.designation || (targetRoleName === UserRoleEnum.HOD ? 'HEAD_OF_DEPARTMENT' : 'ASST_PROFESSOR'),
-              isHod: targetRoleName === UserRoleEnum.HOD,
+              designation: params.designation || 'TEACHER',
               status: 'ACTIVE',
             },
             create: {
               userId: reg.userId,
               employeeCode: code,
-              departmentId: finalDeptId,
-              designation: params.designation || (targetRoleName === UserRoleEnum.HOD ? 'HEAD_OF_DEPARTMENT' : 'ASST_PROFESSOR'),
-              isHod: targetRoleName === UserRoleEnum.HOD,
+              designation: params.designation || 'TEACHER',
               status: 'ACTIVE',
             },
           });
-
-          if (targetRoleName === UserRoleEnum.HOD && finalDeptId) {
-            await tx.department.update({
-              where: { id: finalDeptId },
-              data: { hodUserId: reg.userId },
-            });
-          }
         } else if (targetRoleName === UserRoleEnum.NON_FACULTY || targetRoleName === UserRoleEnum.OFFICE_ADMIN) {
           await tx.nonFacultyStaff.upsert({
             where: { userId: reg.userId },
             update: {
-              jobTitle: params.designation || (targetRoleName === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE_ADMIN' : 'STAFF'),
-              departmentOrUnit: deptId || (targetRoleName === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS'),
+              jobTitle: params.designation || (targetRoleName === UserRoleEnum.OFFICE_ADMIN ? 'OFFICE_ADMIN' : 'STAFF'),
+              departmentOrUnit: targetRoleName === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS',
               status: 'ACTIVE',
             },
             create: {
               userId: reg.userId,
               employeeCode: code,
-              jobTitle: params.designation || (targetRoleName === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE_ADMIN' : 'STAFF'),
-              departmentOrUnit: deptId || (targetRoleName === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS'),
+              jobTitle: params.designation || (targetRoleName === UserRoleEnum.OFFICE_ADMIN ? 'OFFICE_ADMIN' : 'STAFF'),
+              departmentOrUnit: targetRoleName === UserRoleEnum.OFFICE_ADMIN ? 'ACADEMIC_OFFICE' : 'OPERATIONS',
               status: 'ACTIVE',
             },
           });
-        } else if (targetRoleName === UserRoleEnum.STUDENT) {
+        } else if (targetRoleName === UserRoleEnum.STUDENT && generatedCampusId) {
           await tx.student.upsert({
             where: { userId: reg.userId },
             update: { status: 'ACTIVE' },
             create: {
               userId: reg.userId,
-              admissionNumber: code,
+              campusId: generatedCampusId,
+              admissionNumber: params.employeeOrAdmissionCode || `ADM-${generatedCampusId}`,
               status: 'ACTIVE',
             },
           });
@@ -370,7 +350,6 @@ export class RegistrationService {
         where: { id: reg.id },
         data: {
           status: RegistrationStatusEnum.APPROVED_PENDING_ROLE,
-          departmentId: deptId,
           reviewerNotes: params.reviewerNotes || 'Application verified; operational role assignment required.',
           reviewedByUserId: params.reviewerId,
           reviewedAt: new Date(),
@@ -517,7 +496,6 @@ export class RegistrationService {
             },
           },
           requestedRole: true,
-          department: true,
         },
       }),
       prisma.registrationRequest.findMany({
@@ -534,7 +512,6 @@ export class RegistrationService {
             },
           },
           requestedRole: true,
-          department: true,
         },
       }),
     ]);

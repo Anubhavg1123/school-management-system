@@ -1,5 +1,6 @@
 import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
+import { calculateAttendanceSummary } from '../utils/attendance-math';
 
 export class StudentPortalService {
   /**
@@ -33,7 +34,6 @@ export class StudentPortalService {
             class: true,
           },
         },
-        department: true,
         academicYear: true,
       },
     });
@@ -89,12 +89,13 @@ export class StudentPortalService {
     const attendances = await prisma.studentAttendance.findMany({
       where: { studentId: student.id },
     });
-    const totalSessions = attendances.length;
-    const presentSessions = attendances.filter((a: any) => a.status === 'PRESENT' || a.status === 'BYPASS_APPROVED').length;
-    const absentSessions = attendances.filter((a: any) => a.status === 'ABSENT').length;
+    const attStats = calculateAttendanceSummary(attendances);
+    const totalSessions = attStats.totalSessions;
+    const presentSessions = attStats.effectivePresentCount;
+    const absentSessions = attStats.absentCount;
     const lateSessions = attendances.filter((a: any) => a.status === 'LATE').length;
     const excusedSessions = attendances.filter((a: any) => a.status === 'EXCUSED').length;
-    const attendancePercentage = totalSessions > 0 ? Math.round((presentSessions / totalSessions) * 100) : 100;
+    const attendancePercentage = attStats.attendancePercentage;
 
     // Threshold Check
     const institutionSettings = await prisma.institutionSettings.findFirst();
@@ -174,11 +175,11 @@ export class StudentPortalService {
       student: {
         id: student.id,
         fullName: `${student.user.firstName} ${student.user.lastName}`,
+        campusId: student.campusId,
         admissionNumber: student.admissionNumber,
         enrollmentNumber: student.enrollmentNumber,
         class: student.section?.class?.name || 'Unassigned',
         section: student.section?.name || 'Unassigned',
-        department: student.department?.name || 'General',
         academicYear: student.academicYear?.name || 'Current',
       },
       todaySchedule: todayEntries.map((s: any) => ({
@@ -271,10 +272,11 @@ export class StudentPortalService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const total = attendances.length;
-    const present = attendances.filter((a: any) => a.status === 'PRESENT' || a.status === 'BYPASS_APPROVED').length;
-    const absent = attendances.filter((a: any) => a.status === 'ABSENT').length;
-    const percentage = total > 0 ? Math.round((present / total) * 100) : 100;
+    const attStats = calculateAttendanceSummary(attendances);
+    const total = attStats.totalSessions;
+    const present = attStats.effectivePresentCount;
+    const absent = attStats.absentCount;
+    const percentage = attStats.attendancePercentage;
 
     return {
       summary: {

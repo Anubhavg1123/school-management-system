@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { reportsApi } from '../../api/reports';
+import { apiClient } from '../../api/client';
 import { Card } from '../../components/ui/Card';
 import { StatCard } from '../../components/ui/StatCard';
 import { Button } from '../../components/ui/Button';
@@ -19,29 +20,26 @@ import {
 } from 'lucide-react';
 
 export const ReportsDashboard: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'roster' | 'classes' | 'departments' | 'transfers' | 'admissions'>('roster');
+  const [activeTab, setActiveTab] = useState<'roster' | 'classes' | 'transfers' | 'admissions'>('roster');
   const [isLoading, setIsLoading] = useState(true);
 
   const [rosterData, setRosterData] = useState<any>(null);
   const [classData, setClassData] = useState<any>(null);
-  const [deptData, setDeptData] = useState<any[]>([]);
   const [transferData, setTransferData] = useState<any[]>([]);
   const [admissionData, setAdmissionData] = useState<any>(null);
 
   const loadAllReports = async () => {
     setIsLoading(true);
     try {
-      const [rosterRes, classRes, deptRes, transferRes, admissionRes] = await Promise.all([
+      const [rosterRes, classRes, transferRes, admissionRes] = await Promise.all([
         reportsApi.getStudentRoster(),
         reportsApi.getClassWiseReport(),
-        reportsApi.getDepartmentWiseReport(),
         reportsApi.getTransfersReport(),
         reportsApi.getAdmissionsReport(),
       ]);
 
       if (rosterRes.success) setRosterData(rosterRes.data);
       if (classRes.success) setClassData(classRes.data);
-      if (deptRes.success) setDeptData(deptRes.data);
       if (transferRes.success) setTransferData(transferRes.data);
       if (admissionRes.success) setAdmissionData(admissionRes.data);
     } catch (err) {
@@ -55,8 +53,23 @@ export const ReportsDashboard: React.FC = () => {
     loadAllReports();
   }, []);
 
-  const handleDownloadRosterCsv = () => {
-    window.open(reportsApi.downloadRosterCsvUrl(), '_blank');
+  const handleDownloadRosterCsv = async () => {
+    try {
+      const res = await apiClient.get('/reports/students/roster', {
+        params: { format: 'csv' },
+        responseType: 'blob',
+      });
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `student-roster-${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(err.response?.data?.error?.message || 'Failed to download roster CSV.');
+    }
   };
 
   if (isLoading) {
@@ -110,9 +123,9 @@ export const ReportsDashboard: React.FC = () => {
           variant="warning"
         />
         <StatCard
-          title="Academic Departments"
-          value={deptData.length}
-          description="Active instructional units"
+          title="Configured School Classes"
+          value={classData?.classes?.length || 0}
+          description="Active school standards (1–10)"
           icon={<Building2 className="w-6 h-6" />}
           variant="default"
         />
@@ -120,7 +133,7 @@ export const ReportsDashboard: React.FC = () => {
 
       {/* Tabs */}
       <Card noPadding>
-        <div className="flex border-b border-slate-200 px-4 bg-slate-50/70">
+        <div className="flex border-b border-slate-200 px-4 bg-slate-50/70 overflow-x-auto">
           <button
             onClick={() => setActiveTab('roster')}
             className={`py-3 px-4 font-semibold text-xs border-b-2 transition-colors flex items-center gap-1.5 ${
@@ -142,17 +155,6 @@ export const ReportsDashboard: React.FC = () => {
           >
             <BookOpen className="w-4 h-4" />
             <span>Class Capacity & Utilization</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('departments')}
-            className={`py-3 px-4 font-semibold text-xs border-b-2 transition-colors flex items-center gap-1.5 ${
-              activeTab === 'departments'
-                ? 'border-brand-600 text-brand-700 font-bold bg-white'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Building2 className="w-4 h-4" />
-            <span>Department Enrollment</span>
           </button>
           <button
             onClick={() => setActiveTab('transfers')}
@@ -195,7 +197,7 @@ export const ReportsDashboard: React.FC = () => {
                     <th className="p-3">Admission #</th>
                     <th className="p-3">Student Name</th>
                     <th className="p-3">Class & Section</th>
-                    <th className="p-3">Department</th>
+                    <th className="p-3">Campus ID</th>
                     <th className="p-3">WhatsApp / Phone</th>
                     <th className="p-3">Status</th>
                     <th className="p-3">Admission Date</th>
@@ -212,7 +214,7 @@ export const ReportsDashboard: React.FC = () => {
                       <td className="p-3">
                         <span className="font-medium text-slate-800">{r.className}</span> ({r.sectionName})
                       </td>
-                      <td className="p-3 text-slate-600">{r.departmentName}</td>
+                      <td className="p-3 font-mono text-indigo-700">{r.campusId || '—'}</td>
                       <td className="p-3 font-mono text-emerald-700">{r.whatsAppNumber}</td>
                       <td className="p-3">
                         <Badge
@@ -248,7 +250,7 @@ export const ReportsDashboard: React.FC = () => {
                     <div>
                       <h4 className="font-bold text-slate-900 text-sm">{c.className}</h4>
                       <p className="text-[11px] text-slate-400">
-                        Code: {c.classCode} | Dept: {c.departmentName} | AY: {c.academicYear}
+                        Code: {c.classCode} | AY: {c.academicYear}
                       </p>
                     </div>
                   </div>
@@ -285,44 +287,7 @@ export const ReportsDashboard: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 3: Department-wise Enrollment */}
-        {activeTab === 'departments' && (
-          <div className="p-4">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
-                    <th className="p-3">Department</th>
-                    <th className="p-3">HOD in Charge</th>
-                    <th className="p-3 text-center">Faculty Count</th>
-                    <th className="p-3 text-center">Classes</th>
-                    <th className="p-3 text-center">Enrolled Students</th>
-                    <th className="p-3 text-center">Active Students</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {deptData.map((d) => (
-                    <tr key={d.departmentId} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="p-3">
-                        <div className="font-bold text-slate-900">{d.departmentName}</div>
-                        <div className="text-slate-400 font-mono text-[10px]">Code: {d.departmentCode}</div>
-                      </td>
-                      <td className="p-3 text-slate-700 font-medium">{d.hodName}</td>
-                      <td className="p-3 text-center font-bold text-slate-800">{d.facultyCount}</td>
-                      <td className="p-3 text-center font-bold text-slate-800">{d.classCount}</td>
-                      <td className="p-3 text-center font-bold text-slate-800">{d.totalStudents}</td>
-                      <td className="p-3 text-center">
-                        <Badge variant="success">{d.activeStudents}</Badge>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Tab 4: Student Transfers & Promotions Log */}
+        {/* Tab 3: Student Transfers & Promotions Log */}
         {activeTab === 'transfers' && (
           <div className="p-4">
             <div className="overflow-x-auto">
@@ -383,7 +348,7 @@ export const ReportsDashboard: React.FC = () => {
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
                     <th className="p-3">Admission #</th>
                     <th className="p-3">Class & Section</th>
-                    <th className="p-3">Department</th>
+                    <th className="p-3">Campus ID</th>
                     <th className="p-3">Admission Date</th>
                     <th className="p-3">Status</th>
                   </tr>
@@ -393,7 +358,7 @@ export const ReportsDashboard: React.FC = () => {
                     <tr key={s.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="p-3 font-mono font-bold text-brand-700">{s.admissionNumber}</td>
                       <td className="p-3 font-medium text-slate-800">{s.className} - {s.sectionName}</td>
-                      <td className="p-3 text-slate-600">{s.department}</td>
+                      <td className="p-3 font-mono text-indigo-700">{s.campusId || '—'}</td>
                       <td className="p-3 text-slate-500 font-mono text-[11px]">{s.admissionDate}</td>
                       <td className="p-3">
                         <Badge variant="success">{s.status}</Badge>

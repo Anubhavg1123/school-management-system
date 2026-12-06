@@ -156,7 +156,7 @@ export class LifecycleService {
         student: {
           include: {
             user: { select: { firstName: true, lastName: true, email: true, phone: true } },
-            department: { select: { name: true, code: true } },
+            section: { include: { class: true } },
           },
         },
       },
@@ -171,7 +171,6 @@ export class LifecycleService {
     userId: string;
     documentsVerified?: boolean;
     roleAssigned?: boolean;
-    departmentAssigned?: boolean;
     reportingManagerAssigned?: boolean;
     emergencyContactRecorded?: boolean;
     verifiedByUserId?: string;
@@ -183,18 +182,16 @@ export class LifecycleService {
 
     const docs = data.documentsVerified ?? false;
     const role = data.roleAssigned ?? false;
-    const dept = data.departmentAssigned ?? false;
     const mgr = data.reportingManagerAssigned ?? false;
     const emerg = data.emergencyContactRecorded ?? false;
 
-    const allComplete = docs && role && dept && mgr && emerg;
+    const allComplete = docs && role && mgr && emerg;
 
     const checklist = await prisma.staffOnboardingChecklist.upsert({
       where: { userId: data.userId },
       update: {
         documentsVerified: docs,
         roleAssigned: role,
-        departmentAssigned: dept,
         reportingManagerAssigned: mgr,
         emergencyContactRecorded: emerg,
         status: allComplete ? 'COMPLETED' : 'PENDING',
@@ -204,7 +201,6 @@ export class LifecycleService {
         userId: data.userId,
         documentsVerified: docs,
         roleAssigned: role,
-        departmentAssigned: dept,
         reportingManagerAssigned: mgr,
         emergencyContactRecorded: emerg,
         status: allComplete ? 'COMPLETED' : 'PENDING',

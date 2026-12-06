@@ -1,25 +1,13 @@
 import { apiClient } from './client';
 
 export const academicApi = {
-  // 1. Departments & HOD
-  getDepartments: async () => {
-    const res = await apiClient.get('/academic/departments');
+  // 1. School Timings Configuration (Flexible Timetable)
+  getSchoolTimings: async () => {
+    const res = await apiClient.get('/academic/school-timings');
     return res.data;
   },
-  getDepartmentById: async (id: string) => {
-    const res = await apiClient.get(`/academic/departments/${id}`);
-    return res.data;
-  },
-  createDepartment: async (data: { code: string; name: string; description?: string; hodUserId?: string }) => {
-    const res = await apiClient.post('/academic/departments', data);
-    return res.data;
-  },
-  updateDepartment: async (id: string, data: any) => {
-    const res = await apiClient.put(`/academic/departments/${id}`, data);
-    return res.data;
-  },
-  assignDepartmentHod: async (departmentId: string, data: { hodUserId: string; reason: string }) => {
-    const res = await apiClient.post(`/academic/departments/${departmentId}/assign-hod`, data);
+  updateSchoolTimings: async (data: { schoolStartTime: string; schoolEndTime: string; workingDays: string[] }) => {
+    const res = await apiClient.put('/academic/school-timings', data);
     return res.data;
   },
 
@@ -44,24 +32,32 @@ export const academicApi = {
     return res.data;
   },
 
-  // 3. Classes & Sections & Coordinators
-  getClasses: async (departmentId?: string, academicYearId?: string) => {
-    const res = await apiClient.get('/academic/classes', { params: { departmentId, academicYearId } });
+  // 3. Classes & Sections & Coordinators (Classes 1-10 Only)
+  getClasses: async (academicYearId?: string) => {
+    const res = await apiClient.get('/academic/classes', { params: { academicYearId } });
     return res.data;
   },
   createClass: async (data: {
     name: string;
-    code: string;
-    departmentId?: string;
+    code?: string;
     academicYearId: string;
     order?: number;
     educationLevel?: string;
+    capacity?: number;
   }) => {
     const res = await apiClient.post('/academic/classes', data);
     return res.data;
   },
-  getFaculty: async (departmentId?: string) => {
-    const res = await apiClient.get('/academic/faculty', { params: { departmentId } });
+  updateClass: async (id: string, data: { name?: string; capacity?: number; educationLevel?: string }) => {
+    const res = await apiClient.put(`/academic/classes/${id}`, data);
+    return res.data;
+  },
+  setClassStatus: async (id: string, isActive: boolean) => {
+    const res = await apiClient.patch(`/academic/classes/${id}/status`, { isActive });
+    return res.data;
+  },
+  getFaculty: async () => {
+    const res = await apiClient.get('/academic/faculty');
     return res.data;
   },
   getSections: async (classId?: string) => {
@@ -70,6 +66,14 @@ export const academicApi = {
   },
   createSection: async (data: { classId: string; name: string; capacity?: number; coordinatorFacultyId?: string }) => {
     const res = await apiClient.post('/academic/sections', data);
+    return res.data;
+  },
+  updateSection: async (id: string, data: { name?: string; capacity?: number }) => {
+    const res = await apiClient.put(`/academic/sections/${id}`, data);
+    return res.data;
+  },
+  setSectionStatus: async (id: string, isActive: boolean) => {
+    const res = await apiClient.patch(`/academic/sections/${id}/status`, { isActive });
     return res.data;
   },
   assignClassCoordinator: async (sectionId: string, data: { facultyId: string; academicYearId: string; reason: string }) => {
@@ -86,8 +90,8 @@ export const academicApi = {
   },
 
   // 4. Subjects & Class Subjects
-  getSubjects: async (departmentId?: string) => {
-    const res = await apiClient.get('/academic/subjects', { params: { departmentId } });
+  getSubjects: async () => {
+    const res = await apiClient.get('/academic/subjects');
     return res.data;
   },
   createSubject: async (data: {
@@ -95,7 +99,6 @@ export const academicApi = {
     name: string;
     type?: string;
     credits?: number;
-    departmentId?: string;
     description?: string;
   }) => {
     const res = await apiClient.post('/academic/subjects', data);
@@ -128,7 +131,6 @@ export const academicApi = {
   getFacultyAssignments: async (params?: {
     academicYearId?: string;
     facultyId?: string;
-    departmentId?: string;
     classId?: string;
   }) => {
     const res = await apiClient.get('/academic/faculty/assignments', { params });
@@ -167,25 +169,26 @@ export const academicApi = {
   createTimeSlot: async (data: {
     academicYearId: string;
     dayOfWeek: string;
-    periodNumber: number;
     name: string;
     startTime: string;
     endTime: string;
+    slotType?: string;
     isBreak?: boolean;
+    sortOrder?: number;
   }) => {
     const res = await apiClient.post('/academic/time-slots', data);
     return res.data;
   },
-  updateTimeSlot: async (id: string, data: { name?: string; startTime?: string; endTime?: string; isBreak?: boolean }) => {
+  updateTimeSlot: async (id: string, data: { name?: string; startTime?: string; endTime?: string; slotType?: string; isBreak?: boolean; isActive?: boolean; sortOrder?: number }) => {
     const res = await apiClient.put(`/academic/time-slots/${id}`, data);
+    return res.data;
+  },
+  reorderTimeSlots: async (academicYearId: string, dayOfWeek: string, orderedSlotIds: string[]) => {
+    const res = await apiClient.post('/academic/time-slots/reorder', { academicYearId, dayOfWeek, orderedSlotIds });
     return res.data;
   },
   deleteTimeSlot: async (id: string) => {
     const res = await apiClient.delete(`/academic/time-slots/${id}`);
-    return res.data;
-  },
-  generateDefaultTimeSlots: async (academicYearId: string, days?: string[]) => {
-    const res = await apiClient.post('/academic/time-slots/generate-defaults', { academicYearId, days });
     return res.data;
   },
 
@@ -211,7 +214,6 @@ export const academicApi = {
   // 8. Timetable
   getTimetable: async (params: {
     academicYearId: string;
-    departmentId?: string;
     classId?: string;
     sectionId?: string;
     facultyId?: string;
@@ -221,9 +223,22 @@ export const academicApi = {
     const res = await apiClient.get('/academic/timetable', { params });
     return res.data;
   },
+  getTimetableView: async (params: {
+    academicYearId: string;
+    classId?: string;
+    sectionId?: string;
+    facultyId?: string;
+    dayOfWeek?: string;
+  }) => {
+    const res = await apiClient.get('/academic/timetable/view', { params });
+    return res.data;
+  },
+  getTimetableAuditLogs: async (params?: { academicYearId?: string; sectionId?: string }) => {
+    const res = await apiClient.get('/academic/timetable/audit-logs', { params });
+    return res.data;
+  },
   createTimetableEntry: async (data: {
     academicYearId: string;
-    departmentId?: string;
     classId: string;
     sectionId: string;
     subjectId?: string;
@@ -240,7 +255,7 @@ export const academicApi = {
     classId: string;
     sectionId: string;
     days?: string[];
-    periods?: Array<{ periodNumber: number; name: string; startTime: string; endTime: string; isBreak?: boolean }>;
+    slots?: Array<{ name: string; startTime: string; endTime: string; slotType?: string; isBreak?: boolean }>;
     forceRegenerate?: boolean;
   }) => {
     const res = await apiClient.post('/academic/timetable/generate-grid', data);
@@ -277,7 +292,6 @@ export const academicApi = {
   },
   getExtraClasses: async (params?: {
     academicYearId?: string;
-    departmentId?: string;
     status?: string;
     facultyId?: string;
   }) => {
@@ -311,24 +325,18 @@ export const academicApi = {
   },
 
   // 11. Dashboards
-  getHodDashboard: async (departmentId?: string, academicYearId?: string) => {
-    const url = departmentId ? `/academic/dashboard/hod/${departmentId}` : '/academic/dashboard/hod';
-    const res = await apiClient.get(url, { params: { academicYearId } });
-    return res.data;
-  },
   getFacultyAcademicDashboard: async (academicYearId?: string) => {
     const res = await apiClient.get('/academic/dashboard/faculty', { params: { academicYearId } });
     return res.data;
   },
 
-  // 12. Students & Admissions (Retained from Phase 3)
+  // 12. Students & Admissions
   getStudents: async (params?: {
     page?: number;
     limit?: number;
     search?: string;
     sectionId?: string;
     classId?: string;
-    departmentId?: string;
     academicYearId?: string;
     status?: string;
   }) => {
@@ -343,12 +351,19 @@ export const academicApi = {
     const res = await apiClient.post('/academic/students/admit', data);
     return res.data;
   },
+  updateStudent: async (id: string, data: any) => {
+    const res = await apiClient.put(`/academic/students/${id}`, data);
+    return res.data;
+  },
+  updateGuardian: async (studentId: string, guardianId: string, data: any) => {
+    const res = await apiClient.put(`/academic/students/${studentId}/guardians/${guardianId}`, data);
+    return res.data;
+  },
   transferStudent: async (
     id: string,
     data: {
       toSectionId: string;
       toClassId?: string;
-      toDepartmentId?: string;
       toAcademicYearId?: string;
       transferType: string;
       reason: string;
@@ -372,6 +387,10 @@ export const academicApi = {
     }
   ) => {
     const res = await apiClient.post(`/academic/students/${id}/documents`, data);
+    return res.data;
+  },
+  downloadDocument: async (studentId: string, docId: string) => {
+    const res = await apiClient.get(`/academic/students/${studentId}/documents/${docId}/download`);
     return res.data;
   },
 };

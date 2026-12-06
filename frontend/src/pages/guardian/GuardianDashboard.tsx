@@ -82,7 +82,7 @@ export const GuardianDashboard: React.FC = () => {
               <p className="text-gray-500">Admission No: <strong>{activeWard.admissionNumber}</strong> • Class: <strong>{activeWard.class} ({activeWard.section})</strong></p>
             </div>
             <span className="px-3 py-1 bg-indigo-50 text-indigo-700 font-bold rounded-xl border border-indigo-100">
-              {activeWard.department}
+              Campus ID: {activeWard.campusId || '—'}
             </span>
           </div>
 

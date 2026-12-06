@@ -24,7 +24,7 @@ router.get('/permissions', UserController.listPermissions);
 // User directory (Principal, Office, HOD)
 router.get(
   '/',
-  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD]),
+  requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN]),
   UserController.listUsers
 );
 

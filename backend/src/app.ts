@@ -19,6 +19,11 @@ export const createApp = () => {
   // Request correlation tracking
   app.use(requestIdMiddleware);
 
+  const configuredOrigins = config.security.corsOrigin
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   // Security HTTP Headers
   app.use(
     helmet({
@@ -28,7 +33,7 @@ export const createApp = () => {
           scriptSrc: ["'self'", "'unsafe-inline'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'https:'],
-          connectSrc: ["'self'", config.security.corsOrigin],
+          connectSrc: ["'self'", ...configuredOrigins],
           fontSrc: ["'self'", 'https:', 'data:'],
           objectSrc: ["'none'"],
           mediaSrc: ["'self'"],
@@ -47,7 +52,7 @@ export const createApp = () => {
   // CORS
   app.use(
     cors({
-      origin: [config.security.corsOrigin, 'http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173'],
+      origin: [...configuredOrigins, 'http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173'],
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-request-id'],

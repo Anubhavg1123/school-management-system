@@ -6,7 +6,6 @@ import { AuthRequest } from '../types';
 
 export const approveRegistrationSchema = z.object({
   role: z.string().optional(),
-  departmentId: z.string().optional(),
   employeeOrAdmissionCode: z.string().optional(),
   designation: z.string().optional(),
   reviewerNotes: z.string().optional(),
@@ -26,14 +25,12 @@ export class RegistrationController {
       const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
       const roleId = req.query.roleId as string | undefined;
-      const departmentId = req.query.departmentId as string | undefined;
       const includeUnderReview = req.query.includeUnderReview !== 'false';
 
       const result = await RegistrationService.getPendingRegistrations({
         page,
         limit,
         roleId,
-        departmentId,
         includeUnderReview,
       });
 
@@ -88,7 +85,6 @@ export class RegistrationController {
         id,
         reviewerId: req.user!.id,
         role: req.body.role,
-        departmentId: req.body.departmentId,
         employeeOrAdmissionCode: req.body.employeeOrAdmissionCode,
         designation: req.body.designation,
         reviewerNotes: req.body.reviewerNotes,

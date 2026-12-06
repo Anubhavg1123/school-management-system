@@ -4,10 +4,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    testTimeout: 20000,
-    hookTimeout: 20000,
-    env: {
-      DATABASE_URL: 'file:./test.db',
-    },
+    setupFiles: ['./tests/vitest.setup.ts'],
+    testTimeout: 120000,
+    hookTimeout: 120000,
   },
 });

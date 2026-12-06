@@ -135,7 +135,7 @@ export const StudentStaffLifecyclePage: React.FC = () => {
         <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm max-w-2xl">
           <h2 className="text-lg font-bold text-slate-800 mb-1">Process Student Clearance & Exit</h2>
           <p className="text-xs text-slate-500 mb-5">
-            Verify institutional departments have cleared the student before updating status to LEFT_INSTITUTION.
+            Verify school clearance checklists before updating student status to LEFT_INSTITUTION or GRADUATED.
           </p>
 
           <form onSubmit={handleProcessStudentExit} className="space-y-4">

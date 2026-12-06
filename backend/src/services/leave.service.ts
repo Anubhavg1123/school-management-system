@@ -83,23 +83,11 @@ export class LeaveService {
   }
 
   static async getPendingLeaves(params: {
-    departmentId?: string;
     userRole?: string;
   }) {
     const where: any = {
       status: LeaveStatusEnum.PENDING,
     };
-
-    // If HOD, scope to department faculty
-    if (params.userRole === UserRoleEnum.HOD && params.departmentId) {
-      where.user = {
-        userRoles: {
-          some: {
-            departmentId: params.departmentId,
-          },
-        },
-      };
-    }
 
     return prisma.facultyLeave.findMany({
       where,
@@ -114,14 +102,9 @@ export class LeaveService {
             userRoles: {
               include: {
                 role: true,
-                department: true,
               },
             },
-            facultyProfile: {
-              include: {
-                department: true,
-              },
-            },
+            facultyProfile: true,
           },
         },
       },
@@ -132,7 +115,6 @@ export class LeaveService {
     id: string;
     reviewerId: string;
     reviewerRole: string;
-    reviewerDepartmentId?: string | null;
     action: 'APPROVED' | 'REJECTED';
     rejectionReason?: string;
     ipAddress?: string;
@@ -154,18 +136,6 @@ export class LeaveService {
 
     if (leave.status !== LeaveStatusEnum.PENDING) {
       throw new AppError(`Leave request is already ${leave.status.toLowerCase()}.`, 400, 'ALREADY_PROCESSED');
-    }
-
-    // Department isolation check for HOD
-    if (params.reviewerRole === UserRoleEnum.HOD) {
-      const applicantDept = leave.user.userRoles.find((ur) => ur.departmentId)?.departmentId;
-      if (applicantDept !== params.reviewerDepartmentId) {
-        throw new AppError(
-          'Department authorization violation: You cannot review leave requests from outside your assigned department.',
-          403,
-          'DEPARTMENT_FORBIDDEN'
-        );
-      }
     }
 
     const newStatus = params.action === 'APPROVED' ? LeaveStatusEnum.APPROVED : LeaveStatusEnum.REJECTED;

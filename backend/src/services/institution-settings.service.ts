@@ -1,5 +1,6 @@
 import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
+import { generateNextEnrollmentNumber } from '../utils/id-generator';
 
 export interface UpdateInstitutionSettingsPayload {
   institutionName?: string;
@@ -98,36 +99,109 @@ export class InstitutionSettingsService {
       throw new AppError('From-Class or To-Class not found.', 404);
     }
 
+    if (!toClass.isActive) {
+      throw new AppError(`Destination class '${toClass.name}' is inactive and cannot receive promoted students.`, 400, 'CLASS_INACTIVE');
+    }
+
+    if (payload.fromAcademicYearId === payload.toAcademicYearId && payload.fromClassId === payload.toClassId) {
+      throw new AppError('Source and destination class/year cannot be identical for promotion.', 400, 'INVALID_PROMOTION_TARGET');
+    }
+
     // Fetch active students in fromClass
     const studentsToPromote = await prisma.student.findMany({
       where: { section: { classId: payload.fromClassId }, status: 'ACTIVE' },
       include: { section: true },
+      orderBy: { campusId: 'asc' },
     });
 
     if (studentsToPromote.length === 0) {
       throw new AppError(`No active students found in Class '${fromClass.name}' to promote.`, 400);
     }
 
-    // Find default section in target class
+    // Find active section in target class
     const targetSection = await prisma.section.findFirst({
-      where: { classId: payload.toClassId },
+      where: { classId: payload.toClassId, isActive: true },
+      orderBy: { name: 'asc' },
     });
 
     if (!targetSection) {
-      throw new AppError(`No target section configured in Class '${toClass.name}'.`, 400);
+      throw new AppError(`No active target section configured in Class '${toClass.name}'.`, 400);
     }
 
-    const promotion = await prisma.$transaction(async (tx) => {
-      // 1. Batch update student class/section and academic year
-      await tx.student.updateMany({
-        where: { section: { classId: payload.fromClassId }, status: 'ACTIVE' },
-        data: {
-          sectionId: targetSection.id,
-          academicYearId: payload.toAcademicYearId,
-        },
+    // Pre-generate sequential academic-year enrollment numbers if promoting into a different academic year
+    const assignments: Array<{ studentId: string; fromSectionId: string | null; fromYearId: string | null; newEnrollmentNumber: string; promotedFromEnrollmentId?: string }> = [];
+    for (const st of studentsToPromote) {
+      let newEnrollmentNumber = st.enrollmentNumber || '';
+      if (payload.toAcademicYearId !== st.academicYearId || !newEnrollmentNumber) {
+        const gen = await generateNextEnrollmentNumber(payload.toAcademicYearId);
+        newEnrollmentNumber = gen.enrollmentNumber;
+      }
+      assignments.push({
+        studentId: st.id,
+        fromSectionId: st.sectionId,
+        fromYearId: st.academicYearId,
+        newEnrollmentNumber,
       });
+    }
 
-      // 2. Log Promotion History
+    const validActor = operatorUserId
+      ? await prisma.user.findUnique({ where: { id: operatorUserId }, select: { id: true } })
+      : null;
+
+    const promotion = await prisma.$transaction(async (tx) => {
+      for (const item of assignments) {
+        // Mark existing active enrollment rows as PROMOTED while preserving historical record
+        const prevActive = await tx.studentAcademicEnrollment.findFirst({
+          where: { studentId: item.studentId, status: 'ACTIVE' },
+          orderBy: { startDate: 'desc' },
+        });
+        if (prevActive) {
+          await tx.studentAcademicEnrollment.updateMany({
+            where: { studentId: item.studentId, status: 'ACTIVE' },
+            data: { status: 'PROMOTED', endDate: new Date() },
+          });
+        }
+
+        await tx.student.update({
+          where: { id: item.studentId },
+          data: {
+            sectionId: targetSection.id,
+            academicYearId: payload.toAcademicYearId,
+            enrollmentNumber: item.newEnrollmentNumber,
+          },
+        });
+
+        await tx.studentAcademicEnrollment.create({
+          data: {
+            studentId: item.studentId,
+            academicYearId: payload.toAcademicYearId,
+            classId: payload.toClassId,
+            sectionId: targetSection.id,
+            enrollmentNumber: item.newEnrollmentNumber,
+            status: 'ACTIVE',
+            promotedFromId: prevActive?.id || null,
+            remarks: payload.remarks || `Batch promoted from ${fromClass.name} to ${toClass.name}`,
+          },
+        });
+
+        await tx.studentTransferLog.create({
+          data: {
+            studentId: item.studentId,
+            fromAcademicYearId: item.fromYearId,
+            toAcademicYearId: payload.toAcademicYearId,
+            fromClassId: payload.fromClassId,
+            toClassId: payload.toClassId,
+            fromSectionId: item.fromSectionId,
+            toSectionId: targetSection.id,
+            fromStatus: 'ACTIVE',
+            toStatus: 'ACTIVE',
+            transferType: 'PROMOTION',
+            reason: payload.remarks || `Batch promoted from ${fromClass.name} to ${toClass.name}`,
+            transferredByUserId: validActor?.id || null,
+          },
+        });
+      }
+
       const promo = await tx.academicYearPromotion.create({
         data: {
           fromAcademicYearId: payload.fromAcademicYearId,

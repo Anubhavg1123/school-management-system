@@ -4,22 +4,10 @@ import { AcademicService } from '../services/academic.service';
 import { sendSuccess } from '../utils/response';
 import { AuthRequest } from '../types';
 
-export const createDepartmentSchema = z.object({
-  code: z.string().min(2, 'Code must be at least 2 characters'),
-  name: z.string().min(2, 'Name must be at least 2 characters'),
-  description: z.string().optional(),
-  hodUserId: z.string().optional(),
-});
-
-export const updateDepartmentSchema = z.object({
-  name: z.string().optional(),
-  description: z.string().optional(),
-  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
-});
-
-export const assignHodSchema = z.object({
-  hodUserId: z.string().min(1, 'HOD user ID required'),
-  reason: z.string().min(3, 'Reason for appointment required'),
+export const schoolTimingsSchema = z.object({
+  schoolStartTime: z.string().regex(/^\d{2}:\d{2}$/, 'Start time must be HH:MM (24h)'),
+  schoolEndTime: z.string().regex(/^\d{2}:\d{2}$/, 'End time must be HH:MM (24h)'),
+  workingDays: z.array(z.enum(['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'])).min(1, 'Select at least one working day'),
 });
 
 export const createAcademicYearSchema = z.object({
@@ -27,8 +15,8 @@ export const createAcademicYearSchema = z.object({
   startDate: z.string(),
   endDate: z.string(),
   isCurrent: z.boolean().optional(),
-  enrollmentPrefix: z.string().optional(),
-  enrollmentSeqLength: z.number().int().positive().optional(),
+  enrollmentPrefix: z.string().min(1, 'Enrollment prefix is mandatory (e.g. 26)').max(12),
+  enrollmentSeqLength: z.union([z.literal(3), z.literal(4)]).optional(),
   status: z.enum(['UPCOMING', 'ACTIVE', 'ARCHIVED']).optional(),
 });
 
@@ -38,11 +26,21 @@ export const setAcademicYearStatusSchema = z.object({
 
 export const createClassSchema = z.object({
   name: z.string().min(1, 'Class name required'),
-  code: z.string().min(1, 'Class code required'),
-  order: z.number().int().optional(),
-  educationLevel: z.enum(['PRIMARY', 'MIDDLE', 'SECONDARY', 'HIGHER_SECONDARY', 'BELOW_10TH', '10TH', 'ABOVE_10TH']).optional(),
-  departmentId: z.string().optional(),
+  code: z.string().min(1, 'Class code required').optional(),
+  order: z.number().int().min(1).max(10).optional(),
+  capacity: z.number().int().positive().optional(),
+  educationLevel: z.enum(['PRIMARY', 'MIDDLE', 'SECONDARY']).optional(),
   academicYearId: z.string().min(1, 'Academic year required'),
+});
+
+export const updateClassSchema = z.object({
+  name: z.string().min(1).optional(),
+  capacity: z.number().int().positive().optional(),
+  educationLevel: z.enum(['PRIMARY', 'MIDDLE', 'SECONDARY']).optional(),
+});
+
+export const setClassStatusSchema = z.object({
+  isActive: z.boolean(),
 });
 
 export const createSectionSchema = z.object({
@@ -50,6 +48,15 @@ export const createSectionSchema = z.object({
   name: z.string().min(1, 'Section name required'),
   capacity: z.number().int().positive().optional(),
   coordinatorFacultyId: z.string().optional(),
+});
+
+export const updateSectionSchema = z.object({
+  name: z.string().min(1).optional(),
+  capacity: z.number().int().positive().optional(),
+});
+
+export const setSectionStatusSchema = z.object({
+  isActive: z.boolean(),
 });
 
 export const assignCoordinatorSchema = z.object({
@@ -63,7 +70,6 @@ export const createSubjectSchema = z.object({
   name: z.string().min(2, 'Subject name required'),
   type: z.enum(['THEORY', 'PRACTICAL', 'LAB', 'ELECTIVE']).optional(),
   credits: z.number().positive().optional(),
-  departmentId: z.string().optional(),
   description: z.string().optional(),
 });
 
@@ -71,7 +77,6 @@ export const updateSubjectSchema = z.object({
   name: z.string().optional(),
   type: z.enum(['THEORY', 'PRACTICAL', 'LAB', 'ELECTIVE']).optional(),
   credits: z.number().positive().optional(),
-  departmentId: z.string().optional(),
   description: z.string().optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 });
@@ -112,18 +117,28 @@ export const updateRoomSchema = z.object({
 export const createTimeSlotSchema = z.object({
   academicYearId: z.string().min(1, 'Academic year required'),
   dayOfWeek: z.enum(['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']),
-  periodNumber: z.number().int().positive(),
-  name: z.string().min(1, 'Period name required'),
-  startTime: z.string().min(4, 'Start time required (HH:MM)'),
-  endTime: z.string().min(4, 'End time required (HH:MM)'),
+  name: z.string().min(1, 'Slot name required'),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Start time required (HH:MM)'),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/, 'End time required (HH:MM)'),
+  slotType: z.enum(['TEACHING', 'BREAK', 'ASSEMBLY', 'ACTIVITY']).optional(),
   isBreak: z.boolean().optional(),
+  sortOrder: z.number().int().positive().optional(),
 });
 
 export const updateTimeSlotSchema = z.object({
   name: z.string().optional(),
-  startTime: z.string().min(4).optional(),
-  endTime: z.string().min(4).optional(),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  slotType: z.enum(['TEACHING', 'BREAK', 'ASSEMBLY', 'ACTIVITY']).optional(),
   isBreak: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  sortOrder: z.number().int().positive().optional(),
+});
+
+export const reorderTimeSlotsSchema = z.object({
+  academicYearId: z.string().min(1, 'Academic year required'),
+  dayOfWeek: z.enum(['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']),
+  orderedSlotIds: z.array(z.string().min(1)).min(1),
 });
 
 export const setFacultyAvailabilitySchema = z.object({
@@ -139,7 +154,6 @@ export const setFacultyAvailabilitySchema = z.object({
 
 export const createTimetableEntrySchema = z.object({
   academicYearId: z.string().min(1, 'Academic year required'),
-  departmentId: z.string().optional(),
   classId: z.string().min(1, 'Class ID required'),
   sectionId: z.string().min(1, 'Section ID required'),
   subjectId: z.string().optional(),
@@ -154,13 +168,13 @@ export const generateTimetableGridSchema = z.object({
   classId: z.string().min(1, 'Class ID required'),
   sectionId: z.string().min(1, 'Section ID required'),
   days: z.array(z.string()).optional(),
-  periods: z.array(z.object({
-    periodNumber: z.number().int().positive(),
-    name: z.string(),
-    startTime: z.string(),
-    endTime: z.string(),
+  slots: z.array(z.object({
+    name: z.string().min(1),
+    startTime: z.string().regex(/^\d{2}:\d{2}$/),
+    endTime: z.string().regex(/^\d{2}:\d{2}$/),
+    slotType: z.enum(['TEACHING', 'BREAK', 'ASSEMBLY', 'ACTIVITY']).optional(),
     isBreak: z.boolean().optional(),
-  })).optional(),
+  })).min(1, 'At least one custom time slot must be specified'),
   forceRegenerate: z.boolean().optional(),
 });
 
@@ -222,7 +236,7 @@ export const admitStudentSchema = z.object({
   lastName: z.string().min(1, 'Last name required'),
   email: z.string().email('Valid email required'),
   phone: z.string().optional(),
-  whatsAppNumber: z.string().min(8, 'Mandatory WhatsApp contact required'),
+  whatsAppNumber: z.string().optional(),
   altPhone: z.string().optional(),
   dateOfBirth: z.string().optional(),
   gender: z.string().optional(),
@@ -233,7 +247,6 @@ export const admitStudentSchema = z.object({
   enrollmentNumber: z.string().optional(),
   rollNumber: z.string().optional(),
   academicYearId: z.string().optional(),
-  departmentId: z.string().optional(),
   sectionId: z.string().min(1, 'Section ID required'),
   previousSchool: z.string().optional(),
   previousGrade: z.string().optional(),
@@ -242,24 +255,47 @@ export const admitStudentSchema = z.object({
   guardian: z.object({
     fullName: z.string().min(1, 'Guardian full name required'),
     relationship: z.string().min(1, 'Relationship required'),
-    phone: z.string().min(1, 'Guardian phone required'),
-    email: z.string().email().optional(),
+    phone: z.string().min(6, 'Parent/Guardian WhatsApp/mobile number is mandatory'),
+    email: z.string().email().optional().or(z.literal('')),
     occupation: z.string().optional(),
     address: z.string().optional(),
   }),
 });
 
+export const updateStudentSchema = z.object({
+  firstName: z.string().min(1).optional(),
+  lastName: z.string().min(1).optional(),
+  phone: z.string().optional().nullable(),
+  whatsAppNumber: z.string().optional().nullable(),
+  altPhone: z.string().optional().nullable(),
+  dateOfBirth: z.string().optional().nullable(),
+  gender: z.string().optional().nullable(),
+  bloodGroup: z.string().optional().nullable(),
+  address: z.string().optional().nullable(),
+  emergencyContact: z.string().optional().nullable(),
+  rollNumber: z.string().optional().nullable(),
+});
+
+export const updateGuardianSchema = z.object({
+  fullName: z.string().min(1).optional(),
+  relationship: z.string().min(1).optional(),
+  phone: z.string().min(6, 'Valid guardian mobile/WhatsApp number is required').optional(),
+  email: z.string().email().optional().nullable().or(z.literal('')),
+  occupation: z.string().optional().nullable(),
+  address: z.string().optional().nullable(),
+  isPrimary: z.boolean().optional(),
+});
+
 export const transferStudentSchema = z.object({
   toSectionId: z.string().min(1, 'Destination section required'),
   toClassId: z.string().optional(),
-  toDepartmentId: z.string().optional(),
   toAcademicYearId: z.string().optional(),
-  transferType: z.enum(['CLASS_TRANSFER', 'SECTION_TRANSFER', 'PROMOTION', 'DEPT_TRANSFER', 'STATUS_CHANGE']).default('SECTION_TRANSFER'),
+  transferType: z.enum(['CLASS_TRANSFER', 'SECTION_TRANSFER', 'PROMOTION', 'STATUS_CHANGE']).default('SECTION_TRANSFER'),
   reason: z.string().min(3, 'Reason for transfer/promotion required'),
 });
 
 export const updateStudentStatusSchema = z.object({
-  status: z.enum(['ACTIVE', 'INACTIVE', 'TRANSFERRED', 'LEFT_INSTITUTION', 'GRADUATED', 'SUSPENDED']),
+  status: z.enum(['ACTIVE', 'INACTIVE', 'TRANSFERRED', 'LEFT_INSTITUTION', 'GRADUATED', 'SUSPENDED', 'ARCHIVED']),
   reason: z.string().min(3, 'Administrative justification required'),
 });
 
@@ -272,68 +308,25 @@ export const uploadDocumentSchema = z.object({
 });
 
 export class AcademicController {
-  // 1. Departments & HOD
-  static async listDepartments(req: AuthRequest, res: Response, next: NextFunction) {
+  // 1. School Timings & Working Days
+  static async getSchoolTimings(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const depts = await AcademicService.getDepartments();
-      return sendSuccess(res, depts, 200);
+      const timings = await AcademicService.getSchoolTimings();
+      return sendSuccess(res, timings, 200);
     } catch (error) {
       next(error);
     }
   }
 
-  static async getDepartmentById(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const dept = await AcademicService.getDepartmentById(id);
-      return sendSuccess(res, dept, 200);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  static async createDepartment(req: AuthRequest, res: Response, next: NextFunction) {
+  static async updateSchoolTimings(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const ipAddress = req.ip || req.socket.remoteAddress;
-      const dept = await AcademicService.createDepartment(
+      const updated = await AcademicService.updateSchoolTimings(
         req.body,
         req.user!.id,
         typeof ipAddress === 'string' ? ipAddress : undefined
       );
-      return sendSuccess(res, dept, 201);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  static async updateDepartment(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const ipAddress = req.ip || req.socket.remoteAddress;
-      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const dept = await AcademicService.updateDepartment(
-        id,
-        req.body,
-        req.user!.id,
-        typeof ipAddress === 'string' ? ipAddress : undefined
-      );
-      return sendSuccess(res, dept, 200);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  static async assignDepartmentHod(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const ipAddress = req.ip || req.socket.remoteAddress;
-      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-      const result = await AcademicService.assignDepartmentHod(
-        id,
-        req.body.hodUserId,
-        req.body.reason,
-        req.user!.id,
-        typeof ipAddress === 'string' ? ipAddress : undefined
-      );
-      return sendSuccess(res, result, 200);
+      return sendSuccess(res, updated, 200);
     } catch (error) {
       next(error);
     }
@@ -382,9 +375,9 @@ export class AcademicController {
   // 3. Classes & Sections & Coordinators
   static async listClasses(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const departmentId = req.query.departmentId as string | undefined;
       const academicYearId = req.query.academicYearId as string | undefined;
-      const classes = await AcademicService.getClasses(departmentId, academicYearId);
+      const includeInactive = req.query.includeInactive === 'true';
+      const classes = await AcademicService.getClasses(academicYearId, includeInactive);
       return sendSuccess(res, classes, 200);
     } catch (error) {
       next(error);
@@ -405,10 +398,43 @@ export class AcademicController {
     }
   }
 
+  static async updateClass(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const updated = await AcademicService.updateClass(
+        id,
+        req.body,
+        req.user!.id,
+        typeof ipAddress === 'string' ? ipAddress : undefined
+      );
+      return sendSuccess(res, updated, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async setClassStatus(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const updated = await AcademicService.setClassStatus(
+        id,
+        req.body.isActive,
+        req.user!.id,
+        typeof ipAddress === 'string' ? ipAddress : undefined
+      );
+      return sendSuccess(res, updated, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async listSections(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const classId = req.query.classId as string | undefined;
-      const sections = await AcademicService.getSections(classId);
+      const includeInactive = req.query.includeInactive === 'true';
+      const sections = await AcademicService.getSections(classId, includeInactive);
       return sendSuccess(res, sections, 200);
     } catch (error) {
       next(error);
@@ -424,6 +450,38 @@ export class AcademicController {
         typeof ipAddress === 'string' ? ipAddress : undefined
       );
       return sendSuccess(res, section, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async updateSection(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const section = await AcademicService.updateSection(
+        id,
+        req.body,
+        req.user!.id,
+        typeof ipAddress === 'string' ? ipAddress : undefined
+      );
+      return sendSuccess(res, section, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async setSectionStatus(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const section = await AcademicService.setSectionStatus(
+        id,
+        req.body.isActive,
+        req.user!.id,
+        typeof ipAddress === 'string' ? ipAddress : undefined
+      );
+      return sendSuccess(res, section, 200);
     } catch (error) {
       next(error);
     }
@@ -476,8 +534,7 @@ export class AcademicController {
   // 4. Subjects & Class Subjects
   static async listSubjects(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const departmentId = req.query.departmentId as string | undefined;
-      const subjects = await AcademicService.getSubjects(departmentId);
+      const subjects = await AcademicService.getSubjects();
       return sendSuccess(res, subjects, 200);
     } catch (error) {
       next(error);
@@ -561,13 +618,11 @@ export class AcademicController {
     try {
       const academicYearId = req.query.academicYearId as string | undefined;
       const facultyId = req.query.facultyId as string | undefined;
-      const departmentId = req.query.departmentId as string | undefined;
       const classId = req.query.classId as string | undefined;
 
       const assignments = await AcademicService.getFacultyAssignments({
         academicYearId,
         facultyId,
-        departmentId,
         classId,
       });
       return sendSuccess(res, assignments, 200);
@@ -658,12 +713,18 @@ export class AcademicController {
     }
   }
 
-  static async generateDefaultTimeSlots(req: AuthRequest, res: Response, next: NextFunction) {
+  static async reorderTimeSlots(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const academicYearId = req.body.academicYearId;
-      const days = req.body.days;
-      const slots = await AcademicService.generateDefaultTimeSlots(academicYearId, days, req.user!.id);
-      return sendSuccess(res, slots, 201);
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const { academicYearId, dayOfWeek, orderedSlotIds } = req.body;
+      const slots = await AcademicService.reorderTimeSlots(
+        academicYearId,
+        dayOfWeek,
+        orderedSlotIds,
+        req.user!.id,
+        typeof ipAddress === 'string' ? ipAddress : undefined
+      );
+      return sendSuccess(res, slots, 200);
     } catch (error) {
       next(error);
     }
@@ -730,7 +791,6 @@ export class AcademicController {
   static async getTimetable(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const academicYearId = req.query.academicYearId as string;
-      const departmentId = req.query.departmentId as string | undefined;
       const classId = req.query.classId as string | undefined;
       const sectionId = req.query.sectionId as string | undefined;
       const facultyId = req.query.facultyId as string | undefined;
@@ -739,7 +799,6 @@ export class AcademicController {
 
       const entries = await AcademicService.getTimetable({
         academicYearId,
-        departmentId,
         classId,
         sectionId,
         facultyId,
@@ -747,6 +806,39 @@ export class AcademicController {
         dayOfWeek,
       });
       return sendSuccess(res, entries, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getTimetableView(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const academicYearId = req.query.academicYearId as string;
+      const classId = req.query.classId as string | undefined;
+      const sectionId = req.query.sectionId as string | undefined;
+      const facultyId = req.query.facultyId as string | undefined;
+      const dayOfWeek = req.query.dayOfWeek as string | undefined;
+
+      const view = await AcademicService.getTimetableView({
+        academicYearId,
+        classId,
+        sectionId,
+        facultyId,
+        dayOfWeek,
+      });
+      return sendSuccess(res, view, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async getTimetableAuditLogs(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const academicYearId = req.query.academicYearId as string | undefined;
+      const sectionId = req.query.sectionId as string | undefined;
+      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
+      const logs = await AcademicService.getTimetableAuditLogs({ academicYearId, sectionId, limit });
+      return sendSuccess(res, logs, 200);
     } catch (error) {
       next(error);
     }
@@ -838,13 +930,11 @@ export class AcademicController {
   static async listExtraClasses(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const academicYearId = req.query.academicYearId as string | undefined;
-      const departmentId = req.query.departmentId as string | undefined;
       const status = req.query.status as string | undefined;
       const facultyId = req.query.facultyId as string | undefined;
 
       const extras = await AcademicService.getExtraClassRequests({
         academicYearId,
-        departmentId,
         status,
         facultyId,
       });
@@ -904,20 +994,6 @@ export class AcademicController {
   }
 
   // 11. Dashboards
-  static async getHodDashboard(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const departmentId = (Array.isArray(req.params.departmentId) ? req.params.departmentId[0] : req.params.departmentId) || req.user?.departmentId;
-      if (!departmentId) {
-        return res.status(400).json({ success: false, error: { code: 'NO_DEPT_SPECIFIED', message: 'Department ID required.' } });
-      }
-      const academicYearId = req.query.academicYearId as string | undefined;
-      const dashboard = await AcademicService.getHodDashboard(departmentId, academicYearId);
-      return sendSuccess(res, dashboard, 200);
-    } catch (error) {
-      next(error);
-    }
-  }
-
   static async getFacultyAcademicDashboard(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const academicYearId = req.query.academicYearId as string | undefined;
@@ -928,7 +1004,7 @@ export class AcademicController {
     }
   }
 
-  // 12. Students & Admissions (Retained from Phase 3)
+  // 12. Students & Admissions
   static async listStudents(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
@@ -936,7 +1012,6 @@ export class AcademicController {
       const search = req.query.search as string | undefined;
       const sectionId = req.query.sectionId as string | undefined;
       const classId = req.query.classId as string | undefined;
-      const departmentId = req.query.departmentId as string | undefined;
       const academicYearId = req.query.academicYearId as string | undefined;
       const status = req.query.status as string | undefined;
 
@@ -946,7 +1021,6 @@ export class AcademicController {
         search,
         sectionId,
         classId,
-        departmentId,
         academicYearId,
         status,
       });
@@ -976,6 +1050,40 @@ export class AcademicController {
         typeof ipAddress === 'string' ? ipAddress : undefined
       );
       return sendSuccess(res, admission, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async updateStudent(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const updated = await AcademicService.updateStudent(
+        id,
+        req.body,
+        req.user!.id,
+        typeof ipAddress === 'string' ? ipAddress : undefined
+      );
+      return sendSuccess(res, updated, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async updateGuardian(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const guardianId = Array.isArray(req.params.guardianId) ? req.params.guardianId[0] : req.params.guardianId;
+      const updated = await AcademicService.updateGuardian(
+        id,
+        guardianId,
+        req.body,
+        req.user!.id,
+        typeof ipAddress === 'string' ? ipAddress : undefined
+      );
+      return sendSuccess(res, updated, 200);
     } catch (error) {
       next(error);
     }
@@ -1025,6 +1133,17 @@ export class AcademicController {
         ipAddress: typeof ipAddress === 'string' ? ipAddress : undefined,
       });
       return sendSuccess(res, doc, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async downloadDocument(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const studentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+      const docId = Array.isArray(req.params.docId) ? req.params.docId[0] : req.params.docId;
+      const doc = await AcademicService.getStudentDocumentWithAccessCheck(studentId, docId, req.user!);
+      return sendSuccess(res, doc, 200);
     } catch (error) {
       next(error);
     }

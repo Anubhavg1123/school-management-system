@@ -12,7 +12,7 @@ export interface PtmSlot {
   status: string;
   faculty?: {
     user?: { id: string; firstName: string; lastName: string; email: string };
-    department?: { name: string; code: string };
+    designation?: string;
   };
   bookings?: Array<{
     id: string;

@@ -5,13 +5,10 @@ import { requireRoles } from '../middleware/rbac';
 
 const router = Router();
 
-const adminOnly = requireRoles(['SUPER_ADMIN', 'PRINCIPAL']);
-const officeAdmin = requireRoles(['SUPER_ADMIN', 'PRINCIPAL', 'OFFICE_ADMIN']);
+const adminOnly = requireRoles(['SUPER_ADMIN']);
+const officeAdmin = requireRoles(['SUPER_ADMIN', 'OFFICE_ADMIN']);
 
 router.use(requireAuth);
-
-// Go-live readiness check
-router.get('/go-live-check', adminOnly, AdminController.getGoLiveCheck);
 
 // Configuration check (no secrets exposed)
 router.get('/config-check', adminOnly, AdminController.getConfigCheck);

@@ -356,8 +356,8 @@ export const MyClasses: React.FC = () => {
               </div>
 
               <div>
-                <p className="text-xs text-gray-400 font-semibold uppercase">Department</p>
-                <p className="font-medium text-gray-800">{selectedStudent.department}</p>
+                <p className="text-xs text-gray-400 font-semibold uppercase">Academic Campus</p>
+                <p className="font-medium text-gray-800">{selectedStudent.campusId || '—'}</p>
               </div>
 
               <div>

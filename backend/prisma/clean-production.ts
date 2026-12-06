@@ -1,168 +1,176 @@
 import { PrismaClient } from '@prisma/client';
+import { runCleanSchoolSeed } from './seed';
 
 const prisma = new PrismaClient();
 
-async function cleanDatabase() {
-  console.log('🧹 Purging all demo, sample, and test records from database...');
+const PRESERVED_STAFF_EMAILS = [
+  'anubhavgoraguddi@gmail.com',
+  'dhanush@gmail.com',
+];
 
-  // Phase 17 Models
-  await prisma.dataCorrectionRequest.deleteMany({});
-  await prisma.institutionalIncident.deleteMany({});
-  await prisma.operationalRecommendation.deleteMany({});
-  await prisma.complianceChecklistItem.deleteMany({});
-  await prisma.policyAcknowledgement.deleteMany({});
-  await prisma.institutionalPolicy.deleteMany({});
-  await prisma.institutionalFeedback.deleteMany({});
-  await prisma.institutionalGrievance.deleteMany({});
-  await prisma.inventoryTransaction.deleteMany({});
-  await prisma.inventoryItem.deleteMany({});
-  await prisma.assetMaintenanceLog.deleteMany({});
-  await prisma.assetAssignmentHistory.deleteMany({});
-  await prisma.institutionalAsset.deleteMany({});
-  await prisma.staffExitHandover.deleteMany({});
-  await prisma.staffOnboardingChecklist.deleteMany({});
-  await prisma.alumniProfile.deleteMany({});
-  await prisma.studentExitChecklist.deleteMany({});
-  await prisma.parentTeacherMeetingBooking.deleteMany({});
-  await prisma.parentTeacherMeetingSlot.deleteMany({});
-  await prisma.eventRegistration.deleteMany({});
-  await prisma.institutionalCalendarEvent.deleteMany({});
-  await prisma.workflowSlaConfig.deleteMany({});
-  await prisma.approvalDelegation.deleteMany({});
+async function cleanProduction() {
+  console.log('Starting SAFE Production Cleanup (preserving real accounts, system roles, and settings)...');
 
-  // Phase 16 Models
-  await prisma.studentCaseAction.deleteMany({});
-  await prisma.studentCase.deleteMany({});
-  await prisma.emergencyAlert.deleteMany({});
-  await prisma.campusVehicleLog.deleteMany({});
-  await prisma.visitorPreRegistration.deleteMany({});
-  await prisma.campusStatusLog.deleteMany({});
-  await prisma.configAuditLog.deleteMany({});
-  await prisma.pushSubscription.deleteMany({});
-  await prisma.dataImportRow.deleteMany({});
-  await prisma.dataImportLog.deleteMany({});
+  // Tier 1: Leaf operational, audit, notification & transactional child records
+  await Promise.all([
+    prisma.timetableAuditLog.deleteMany({}),
+    prisma.studentAcademicEnrollment.deleteMany({}),
+    prisma.studentAttendanceCorrection.deleteMany({}),
+    prisma.studentAttendance.deleteMany({}),
+    prisma.academicBypassRequest.deleteMany({}),
+    prisma.attendanceCorrection.deleteMany({}),
+    prisma.attendanceAnomaly.deleteMany({}),
+    prisma.attendance.deleteMany({}),
+    prisma.assignmentAttachment.deleteMany({}),
+    prisma.assignmentTarget.deleteMany({}),
+    prisma.classAnnouncement.deleteMany({}),
+    prisma.marksCorrectionRequest.deleteMany({}),
+    prisma.studentMarks.deleteMany({}),
+    prisma.examAttendance.deleteMany({}),
+    prisma.examEligibility.deleteMany({}),
+    prisma.studentResultSubjectDetail.deleteMany({}),
+    prisma.studentResultSnapshot.deleteMany({}),
+    prisma.substituteFacultyAssignment.deleteMany({}),
+    prisma.extraClassRequest.deleteMany({}),
+    prisma.facultyAvailability.deleteMany({}),
+    prisma.facultyLeave.deleteMany({}),
+    prisma.classCoordinatorHistory.deleteMany({}),
+    prisma.facultySubjectAssignment.deleteMany({}),
+    prisma.classSubject.deleteMany({}),
+  ]);
 
-  // Phase 15 & Support Models
-  await prisma.supportTicketComment.deleteMany({});
-  await prisma.supportTicket.deleteMany({});
+  // Tier 2: Fee receipts, installments, student documents, fleet logs, communications & workflows
+  await Promise.all([
+    prisma.attendanceSlot.deleteMany({}),
+    prisma.assignment.deleteMany({}),
+    prisma.examinationSubject.deleteMany({}),
+    prisma.examinationClass.deleteMany({}),
+    prisma.examination.deleteMany({}),
+    prisma.timetableEntry.deleteMany({}),
+    prisma.timeSlot.deleteMany({}),
+    prisma.receipt.deleteMany({}),
+    prisma.refund.deleteMany({}),
+    prisma.payment.deleteMany({}),
+    prisma.feeInstallment.deleteMany({}),
+    prisma.feeDiscount.deleteMany({}),
+    prisma.studentFeeItem.deleteMany({}),
+    prisma.studentFeeAssignment.deleteMany({}),
+    prisma.feeStructureItem.deleteMany({}),
+    prisma.feeStructure.deleteMany({}),
+    prisma.feeCategory.deleteMany({}),
+    prisma.guardianStudentRelationship.deleteMany({}),
+    prisma.guardianCommunicationPreference.deleteMany({}),
+    prisma.guardian.deleteMany({}),
+    prisma.studentProfileUpdateRequest.deleteMany({}),
+    prisma.studentLeaveRequest.deleteMany({}),
+    prisma.studentDocument.deleteMany({}),
+    prisma.studentTransferLog.deleteMany({}),
+    prisma.studentExitChecklist.deleteMany({}),
+    prisma.alumniProfile.deleteMany({}),
+  ]);
 
-  // Phase 12 Examinations & Results
-  await prisma.studentResultSubjectDetail.deleteMany({});
-  await prisma.studentResultSnapshot.deleteMany({});
-  await prisma.studentMarks.deleteMany({});
-  await prisma.examAttendance.deleteMany({});
-  await prisma.examEligibility.deleteMany({});
-  await prisma.examinationSubject.deleteMany({});
-  await prisma.examinationClass.deleteMany({});
-  await prisma.examination.deleteMany({});
+  // Tier 3: Fleet, visitors, notifications, smart operations & intelligence
+  await Promise.all([
+    prisma.vehicleKmLog.deleteMany({}),
+    prisma.fuelRecord.deleteMany({}),
+    prisma.vehicleMaintenance.deleteMany({}),
+    prisma.vehicleAssignmentHistory.deleteMany({}),
+    prisma.facultyVehicleRegistration.deleteMany({}),
+    prisma.vehicle.deleteMany({}),
+    prisma.visitorEntryExit.deleteMany({}),
+    prisma.visitorPreRegistration.deleteMany({}),
+    prisma.visitor.deleteMany({}),
+    prisma.campusVehicleLog.deleteMany({}),
+    prisma.notificationDelivery.deleteMany({}),
+    prisma.notificationEventLog.deleteMany({}),
+    prisma.notificationEvent.deleteMany({}),
+    prisma.notification.deleteMany({}),
+    prisma.noticeAcknowledgment.deleteMany({}),
+    prisma.noticeTarget.deleteMany({}),
+    prisma.notice.deleteMany({}),
+    prisma.pushSubscription.deleteMany({}),
+    prisma.webhookLog.deleteMany({}),
+    prisma.supportTicketComment.deleteMany({}),
+    prisma.supportTicket.deleteMany({}),
+    prisma.dataImportRow.deleteMany({}),
+    prisma.dataImportLog.deleteMany({}),
+    prisma.emergencyAlert.deleteMany({}),
+    prisma.campusStatusLog.deleteMany({}),
+    prisma.studentCaseAction.deleteMany({}),
+    prisma.studentCase.deleteMany({}),
+  ]);
 
-  // Phase 13 & Assignments
-  await prisma.assignmentTarget.deleteMany({});
-  await prisma.assignmentAttachment.deleteMany({});
-  await prisma.assignment.deleteMany({});
-  await prisma.classAnnouncement.deleteMany({});
-  await prisma.studentProfileUpdateRequest.deleteMany({});
-  await prisma.studentLeaveRequest.deleteMany({});
+  // Tier 4: Phase 17 workflows, governance, student/class/section/subject hierarchy & registrations
+  await Promise.all([
+    prisma.genericApprovalHistory.deleteMany({}),
+    prisma.genericApprovalRequest.deleteMany({}),
+    prisma.approvalDelegation.deleteMany({}),
+    prisma.eventRegistration.deleteMany({}),
+    prisma.institutionalCalendarEvent.deleteMany({}),
+    prisma.parentTeacherMeetingBooking.deleteMany({}),
+    prisma.parentTeacherMeetingSlot.deleteMany({}),
+    prisma.staffOnboardingChecklist.deleteMany({}),
+    prisma.staffExitHandover.deleteMany({}),
+    prisma.assetAssignmentHistory.deleteMany({}),
+    prisma.assetMaintenanceLog.deleteMany({}),
+    prisma.institutionalAsset.deleteMany({}),
+    prisma.inventoryTransaction.deleteMany({}),
+    prisma.inventoryItem.deleteMany({}),
+    prisma.institutionalGrievance.deleteMany({}),
+    prisma.institutionalFeedback.deleteMany({}),
+    prisma.policyAcknowledgement.deleteMany({}),
+    prisma.institutionalPolicy.deleteMany({}),
+    prisma.complianceChecklistItem.deleteMany({}),
+    prisma.operationalRecommendation.deleteMany({}),
+    prisma.institutionalIncident.deleteMany({}),
+    prisma.dataCorrectionRequest.deleteMany({}),
+    prisma.featureFlag.deleteMany({}),
+    prisma.configAuditLog.deleteMany({}),
+    prisma.approvalRecord.deleteMany({}),
+    prisma.registrationRequest.deleteMany({}),
+    prisma.refreshToken.deleteMany({}),
+    prisma.auditLog.deleteMany({}),
+  ]);
 
-  // Phase 6 Attendance & Bypass
-  await prisma.academicBypassRequest.deleteMany({});
-  await prisma.studentAttendanceCorrection.deleteMany({});
-  await prisma.studentAttendance.deleteMany({});
-  await prisma.attendanceSlot.deleteMany({});
-  await prisma.attendanceCorrection.deleteMany({});
-  await prisma.attendance.deleteMany({});
-  await prisma.attendanceAnomaly.deleteMany({});
-
-  // Phase 4 Financials & Fees
-  await prisma.refund.deleteMany({});
-  await prisma.receipt.deleteMany({});
-  await prisma.payment.deleteMany({});
-  await prisma.feeInstallment.deleteMany({});
-  await prisma.studentFeeItem.deleteMany({});
-  await prisma.feeDiscount.deleteMany({});
-  await prisma.studentFeeAssignment.deleteMany({});
-  await prisma.feeStructureItem.deleteMany({});
-  await prisma.feeStructure.deleteMany({});
-
-  // Phase 3 & 5 Academic & Student Records
-  await prisma.studentDocument.deleteMany({});
-  await prisma.studentTransferLog.deleteMany({});
-  await prisma.guardianStudentRelationship.deleteMany({});
-  await prisma.guardian.deleteMany({});
+  // Tier 5: Core academic entities
   await prisma.student.deleteMany({});
-
-  await prisma.substituteFacultyAssignment.deleteMany({});
-  await prisma.extraClassRequest.deleteMany({});
-  await prisma.timetableEntry.deleteMany({});
-  await prisma.facultyAvailability.deleteMany({});
-  await prisma.facultySubjectAssignment.deleteMany({});
-  await prisma.classCoordinatorHistory.deleteMany({});
   await prisma.section.deleteMany({});
-  await prisma.classSubject.deleteMany({});
   await prisma.class.deleteMany({});
-  await prisma.room.deleteMany({});
-  await prisma.timeSlot.deleteMany({});
-  await prisma.subject.deleteMany({});
-
-  // Phase 7, 8, 9 Faculty & Non-Faculty
-  await prisma.facultyVehicleRegistration.deleteMany({});
-  await prisma.facultyLeave.deleteMany({});
-  await prisma.departmentHodHistory.deleteMany({});
-  await prisma.faculty.deleteMany({});
-
-  await prisma.vehicleKmLog.deleteMany({});
-  await prisma.fuelRecord.deleteMany({});
-  await prisma.vehicleMaintenance.deleteMany({});
-  await prisma.vehicleAssignmentHistory.deleteMany({});
-  await prisma.vehicle.deleteMany({});
-  await prisma.nonFacultyStaff.deleteMany({});
-
-  await prisma.visitorEntryExit.deleteMany({});
-  await prisma.visitor.deleteMany({});
-
-  await prisma.departmentNotice.deleteMany({});
-  await prisma.notice.deleteMany({});
-  await prisma.notification.deleteMany({});
-  await prisma.notificationEvent.deleteMany({});
-  await prisma.genericApprovalRequest.deleteMany({});
-
-  await prisma.department.deleteMany({});
+  await prisma.academicYearPromotion.deleteMany({});
   await prisma.academicYear.deleteMany({});
+  await prisma.subject.deleteMany({});
+  await prisma.room.deleteMany({});
 
-  // Audit Logs & Refresh Tokens
-  await prisma.auditLog.deleteMany({});
-  await prisma.refreshToken.deleteMany({});
-  await prisma.registrationRequest.deleteMany({});
+  // Tier 6: Preserve ONLY verified real operational accounts
+  const preservedUsers = await prisma.user.findMany({
+    where: { email: { in: PRESERVED_STAFF_EMAILS } },
+    select: { id: true, email: true },
+  });
+  const preservedIds = preservedUsers.map((u) => u.id);
 
-  // Clean Users except the Super Admin
-  const adminUser = await prisma.user.findFirst({
-    where: {
-      email: 'principal@school.edu',
-    },
+  await Promise.all([
+    prisma.faculty.deleteMany({ where: { userId: { notIn: preservedIds } } }),
+    prisma.nonFacultyStaff.deleteMany({ where: { userId: { notIn: preservedIds } } }),
+    prisma.userRole.deleteMany({ where: { userId: { notIn: preservedIds } } }),
+    prisma.counter.deleteMany({}),
+  ]);
+  await prisma.user.deleteMany({
+    where: { id: { notIn: preservedIds } },
   });
 
-  if (adminUser) {
-    await prisma.userRole.deleteMany({
-      where: {
-        userId: { not: adminUser.id },
-      },
-    });
-    await prisma.user.deleteMany({
-      where: {
-        id: { not: adminUser.id },
-      },
-    });
-  } else {
-    await prisma.userRole.deleteMany({});
-    await prisma.user.deleteMany({});
-  }
+  // Re-ensure clean School roles, permissions, fee categories, and settings
+  await runCleanSchoolSeed({ includeBootstrapAdminIfMissing: false });
 
-  console.log('✅ Clean database purge completed successfully. System is in 100% clean production state.');
+  console.log(
+    `Cleanup completed cleanly. Preserved ${preservedUsers.length} real staff account(s): ${preservedUsers
+      .map((u) => u.email)
+      .join(', ')}`
+  );
 }
 
-cleanDatabase()
+cleanProduction()
   .catch((e) => {
-    console.error('❌ Clean database error:', e);
+    console.error('Production cleanup failed:', e);
     process.exit(1);
   })
   .finally(async () => {

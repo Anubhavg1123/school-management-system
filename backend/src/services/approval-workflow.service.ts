@@ -6,7 +6,6 @@ export interface CreateApprovalPayload {
   entityType: string;
   entityId: string;
   requestedByUserId: string;
-  targetDepartmentId?: string;
   reason?: string;
 }
 
@@ -29,7 +28,6 @@ export class ApprovalWorkflowService {
         entityType: payload.entityType,
         entityId: payload.entityId,
         requestedByUserId: payload.requestedByUserId,
-        targetDepartmentId: payload.targetDepartmentId || null,
         currentStepOrder: 1,
         currentApproverRole: initialApproverRole,
         status: 'PENDING',
@@ -41,25 +39,15 @@ export class ApprovalWorkflowService {
   }
 
   /**
-   * 2. Fetch Pending Approvals for User based on Role & Department
+   * 2. Fetch Pending Approvals for User based on Role
    */
   static async getPendingApprovalsForUser(userId: string, activeRole: string) {
     const where: any = {
       status: { in: ['PENDING', 'UNDER_REVIEW'] },
     };
 
-    if (activeRole === 'HOD') {
-      const dept = await prisma.department.findFirst({ where: { hodUserId: userId } });
-      if (dept) {
-        where.OR = [
-          { currentApproverRole: 'HOD', targetDepartmentId: dept.id },
-          { currentApproverRole: 'HOD', targetDepartmentId: null },
-        ];
-      } else {
-        where.currentApproverRole = 'HOD';
-      }
-    } else if (activeRole === 'OFFICE_ADMIN') {
-      where.currentApproverRole = { in: ['OFFICE_ADMIN', 'HOD'] };
+    if (activeRole === 'OFFICE_ADMIN') {
+      where.currentApproverRole = 'OFFICE_ADMIN';
     } else if (activeRole === 'SUPER_ADMIN') {
       // Super Admin sees all pending approvals
     } else {
@@ -70,7 +58,6 @@ export class ApprovalWorkflowService {
       where,
       include: {
         requestedByUser: { select: { firstName: true, lastName: true, email: true, activeRole: true } },
-        department: { select: { name: true, code: true } },
         histories: { orderBy: { actionAt: 'desc' } },
       },
       orderBy: { createdAt: 'desc' },

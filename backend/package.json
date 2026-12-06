@@ -1,17 +1,23 @@
 {
   "name": "school-management-backend",
   "version": "1.0.0",
-  "description": "Production School/College Management System Backend - Phase 1",
+  "engines": {
+    "node": "24.x"
+  },
+  "description": "Production School Management System Backend",
   "main": "dist/index.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "rimraf dist && tsc",
+    "postinstall": "prisma generate",
+    "vercel-build": "prisma generate && npm run build",
     "start": "node dist/index.js",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
-    "prisma:deploy": "prisma migrate deploy",
+    "prisma:push": "prisma db push",
     "prisma:seed": "ts-node prisma/seed.ts",
     "clean:prod": "ts-node prisma/clean-production.ts",
+    "db:backup": "ts-node scripts/db-backup.ts",
+    "db:restore-test": "ts-node scripts/db-restore-test.ts",
     "test": "vitest run --fileParallelism=false",
     "test:watch": "vitest --fileParallelism=false"
   },

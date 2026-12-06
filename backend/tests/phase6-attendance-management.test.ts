@@ -9,13 +9,11 @@ const prisma = new PrismaClient();
 
 describe('Phase 6 — Real-Time Attendance Management System Integration Tests', () => {
   let adminToken: string;
-  let hodToken: string;
   let facultyToken: string;
   let subFacultyToken: string;
   let studentToken: string;
 
   let academicYearId: string;
-  let departmentId: string;
   let classId: string;
   let sectionId: string;
   let subjectId: string;
@@ -54,50 +52,10 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
     });
     academicYearId = year.id;
 
-    // 3. Setup Department
-    const dept = await prisma.department.upsert({
-      where: { code: 'ATT-CS' },
-      update: {},
-      create: {
-        code: 'ATT-CS',
-        name: 'Attendance Computer Science',
-      },
-    });
-    departmentId = dept.id;
-
-    // 4. Create HOD, Main Faculty, and Substitute Faculty Users
-    const hodUser = await prisma.user.upsert({
-      where: { email: 'hod.att@school.edu' },
-      update: { passwordHash: defaultPassword },
-      create: {
-        email: 'hod.att@school.edu',
-        username: 'hod_att',
-        passwordHash: defaultPassword,
-        firstName: 'HOD',
-        lastName: 'Attendance',
-        status: 'ACTIVE',
-        activeRole: 'HOD',
-      },
-    });
-
-    const hodRole = await prisma.role.findUnique({ where: { name: 'HOD' } });
-    if (hodRole) {
-      await prisma.userRole.upsert({
-        where: { userId_roleId: { userId: hodUser.id, roleId: hodRole.id } },
-        update: { departmentId: dept.id },
-        create: { userId: hodUser.id, roleId: hodRole.id, departmentId: dept.id, isPrimary: true },
-      });
-    }
-
-    const hodLogin = await request(app)
-      .post('/api/auth/login')
-      .send({ identifier: 'hod.att@school.edu', password: 'Admin@SecurePassword2026!', role: 'HOD' });
-    hodToken = hodLogin.body.data?.tokens?.accessToken || adminToken;
-
     // Main Faculty
     const facUser = await prisma.user.upsert({
       where: { email: 'fac.att@school.edu' },
-      update: { passwordHash: defaultPassword },
+      update: { passwordHash: defaultPassword, activeRole: 'FACULTY' },
       create: {
         email: 'fac.att@school.edu',
         username: 'fac_att',
@@ -124,8 +82,7 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
       create: {
         userId: facUser.id,
         employeeCode: 'EMP-ATT-001',
-        departmentId: dept.id,
-        designation: 'ASST_PROFESSOR',
+        designation: 'TEACHER',
       },
     });
     facultyId = mainFaculty.id;
@@ -164,8 +121,7 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
       create: {
         userId: subFacUser.id,
         employeeCode: 'EMP-ATT-002',
-        departmentId: dept.id,
-        designation: 'LECTURER',
+        designation: 'TEACHER',
       },
     });
     subFacultyId = substituteFaculty.id;
@@ -177,13 +133,14 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
 
     // 5. Setup Class, Section, Subject, and Enrolled Students
     const cls = await prisma.class.upsert({
-      where: { code: 'ATT-CLS-10' },
+      where: { academicYearId_code: { academicYearId, code: 'ATT-CLS-10' } },
       update: {},
       create: {
-        name: 'Grade 10 Attendance Test',
+        name: 'Class 10',
         code: 'ATT-CLS-10',
+        order: 10,
+        educationLevel: 'SECONDARY',
         academicYearId,
-        departmentId,
       },
     });
     classId = cls.id;
@@ -203,8 +160,7 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
       update: {},
       create: {
         code: 'ATT-CS101',
-        name: 'Attendance Systems Engineering',
-        departmentId,
+        name: 'Science',
       },
     });
     subjectId = sub.id;
@@ -228,11 +184,11 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
       update: { sectionId },
       create: {
         userId: stdUser1.id,
+        campusId: '97001',
         admissionNumber: 'ADM-ATT-001',
         enrollmentNumber: 'ENR-ATT-001',
         rollNumber: '101',
         academicYearId,
-        departmentId,
         sectionId,
         status: 'ACTIVE',
       },
@@ -257,11 +213,11 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
       update: { sectionId },
       create: {
         userId: stdUser2.id,
+        campusId: '97002',
         admissionNumber: 'ADM-ATT-002',
         enrollmentNumber: 'ENR-ATT-002',
         rollNumber: '102',
         academicYearId,
-        departmentId,
         sectionId,
         status: 'ACTIVE',
       },
@@ -273,24 +229,27 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
     const dayNames = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
     const currentDay = dayNames[new Date().getDay()];
 
-    const ts = await prisma.timeSlot.upsert({
+    let ts = await prisma.timeSlot.findFirst({
       where: {
-        academicYearId_dayOfWeek_periodNumber: {
-          academicYearId,
-          dayOfWeek: currentDay,
-          periodNumber: 1,
-        },
-      },
-      update: {},
-      create: {
         academicYearId,
         dayOfWeek: currentDay,
-        periodNumber: 1,
-        name: 'Period 1 Attendance',
         startTime: '09:00',
         endTime: '10:00',
       },
     });
+    if (!ts) {
+      ts = await prisma.timeSlot.create({
+        data: {
+          academicYearId,
+          dayOfWeek: currentDay,
+          sortOrder: 1,
+          slotType: 'TEACHING',
+          name: 'Morning Session',
+          startTime: '09:00',
+          endTime: '10:00',
+        },
+      });
+    }
     timeSlotId = ts.id;
 
     const room = await prisma.room.upsert({
@@ -313,7 +272,6 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
       update: { facultyId },
       create: {
         academicYearId,
-        departmentId,
         classId,
         sectionId,
         subjectId,
@@ -441,10 +399,10 @@ describe('Phase 6 — Real-Time Attendance Management System Integration Tests',
   it('6. Should review and approve student attendance correction petition', async () => {
     const res = await request(app)
       .post(`/api/student-attendance/corrections/${correctionId}/review`)
-      .set('Authorization', `Bearer ${hodToken}`)
+      .set('Authorization', `Bearer ${adminToken}`)
       .send({
         action: 'APPROVED',
-        reviewNotes: 'Attendance verified by department head.',
+        reviewNotes: 'Attendance verified by Principal.',
       });
 
     expect(res.status).toBe(200);

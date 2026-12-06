@@ -19,21 +19,6 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
         password: 'Admin@SecurePassword2026!',
       });
     adminToken = adminLogin.body.data.tokens.accessToken;
-
-    // 2. Ensure CS and ME departments exist
-    const csDept = await prisma.department.upsert({
-      where: { code: 'CS_TEST_P2' },
-      update: {},
-      create: { code: 'CS_TEST_P2', name: 'Computer Science Dept P2' },
-    });
-    csDeptId = csDept.id;
-
-    const meDept = await prisma.department.upsert({
-      where: { code: 'ME_TEST_P2' },
-      update: {},
-      create: { code: 'ME_TEST_P2', name: 'Mechanical Dept P2' },
-    });
-    meDeptId = meDept.id;
   });
 
   it('should register applicant with full extended profile and transition PENDING -> UNDER_REVIEW -> APPROVED -> ACTIVE', async () => {
@@ -61,8 +46,7 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
         emergencyContactPhone: '+1-555-1122',
         userCategory: 'TEACHING_STAFF',
         requestedRole: 'FACULTY',
-        departmentId: csDeptId,
-        applicationNotes: 'M.Sc Computer Science with 5 years teaching experience.',
+        applicationNotes: 'M.Sc Mathematics with 5 years school teaching experience.',
       });
 
     expect(regRes.status).toBe(201);
@@ -90,10 +74,10 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
       .post(`/api/registrations/${registrationId}/approve`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        departmentId: csDeptId,
+        role: 'FACULTY',
         employeeOrAdmissionCode: `EMP-CS-${timestamp.toString().slice(-4)}`,
-        designation: 'ASST_PROFESSOR',
-        reviewerNotes: 'Verification complete. Candidate approved for CS department.',
+        designation: 'Senior Teacher',
+        reviewerNotes: 'Verification complete. Candidate approved for Mathematics faculty.',
       });
 
     expect(approveRes.status).toBe(200);
@@ -106,7 +90,6 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
 
     expect(facultyLogin.status).toBe(200);
     expect(facultyLogin.body.data.user.activeRole).toBe('FACULTY');
-    expect(facultyLogin.body.data.user.departmentId).toBe(csDeptId);
   });
 
   it('should reject registration with reason and forbid login indefinitely', async () => {
@@ -170,8 +153,7 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
         address: '100 SkyNet Blvd',
         userCategory: 'TEACHING_STAFF',
         role: 'FACULTY',
-        departmentId: csDeptId,
-        designation: 'ASSOCIATE_PROFESSOR',
+        designation: 'TEACHER',
       });
 
     expect(createRes.status).toBe(201);
@@ -220,31 +202,30 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
     expect(newPassLogin.status).toBe(200);
   });
 
-  it('should enforce department-specific authorization and reject HOD reviewing cross-department leave', async () => {
+  it('should enforce leave review RBAC authorization and reject normal Faculty reviewing faculty leave', async () => {
     const timestamp = Date.now();
 
-    // 1. Create HOD for CS Department
-    const csHodUser = await request(app)
+    // 1. Create Reviewer Faculty (must be blocked from approving leaves)
+    await request(app)
       .post('/api/users')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        email: `cshod_${timestamp}@school.edu`,
-        username: `cshod_${timestamp}`,
-        password: 'HOD@SecurePassword2026!',
+        email: `fac_reviewer_${timestamp}@school.edu`,
+        username: `fac_rev_${timestamp}`,
+        password: 'Faculty@SecurePassword2026!',
         firstName: 'Alan',
         lastName: 'Turing',
         whatsAppNumber: '+1-555-2233',
         userCategory: 'TEACHING_STAFF',
-        role: 'HOD',
-        departmentId: csDeptId,
+        role: 'FACULTY',
       });
-    const csHodLogin = await request(app)
+    const revFacultyLogin = await request(app)
       .post('/api/auth/login')
-      .send({ identifier: `cshod_${timestamp}@school.edu`, password: 'HOD@SecurePassword2026!' });
-    const csHodToken = csHodLogin.body.data.tokens.accessToken;
+      .send({ identifier: `fac_reviewer_${timestamp}@school.edu`, password: 'Faculty@SecurePassword2026!' });
+    const revFacultyToken = revFacultyLogin.body.data.tokens.accessToken;
 
-    // 2. Create Faculty for ME Department
-    const meFacultyUser = await request(app)
+    // 2. Create Faculty Member submitting leave
+    await request(app)
       .post('/api/users')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
@@ -256,14 +237,13 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
         whatsAppNumber: '+1-555-3344',
         userCategory: 'TEACHING_STAFF',
         role: 'FACULTY',
-        departmentId: meDeptId,
       });
     const meFacultyLogin = await request(app)
       .post('/api/auth/login')
       .send({ identifier: `mefaculty_${timestamp}@school.edu`, password: 'Faculty@Secure2026!' });
     const meFacultyToken = meFacultyLogin.body.data.tokens.accessToken;
 
-    // 3. ME Faculty submits leave request
+    // 3. Faculty submits leave request
     const leaveRes = await request(app)
       .post('/api/leave/request')
       .set('Authorization', `Bearer ${meFacultyToken}`)
@@ -271,19 +251,18 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
         leaveType: 'CASUAL',
         startDate: '2026-09-01',
         endDate: '2026-09-03',
-        reason: 'Attending IEEE Mechanical Engineering Symposium',
+        reason: 'Attending School STEM Teachers Workshop',
       });
     expect(leaveRes.status).toBe(201);
     const leaveId = leaveRes.body.data.id;
 
-    // 4. CS HOD attempts to review ME Faculty leave -> MUST BE REJECTED with 403
-    const crossDeptReview = await request(app)
+    // 4. Normal Faculty attempts to review leave -> MUST BE REJECTED with 403
+    const unauthorizedReview = await request(app)
       .post(`/api/leave/${leaveId}/review`)
-      .set('Authorization', `Bearer ${csHodToken}`)
+      .set('Authorization', `Bearer ${revFacultyToken}`)
       .send({ action: 'APPROVED' });
 
-    expect(crossDeptReview.status).toBe(403);
-    expect(crossDeptReview.body.error.code).toBe('DEPARTMENT_FORBIDDEN');
+    expect(unauthorizedReview.status).toBe(403);
 
     // 5. Super Admin (Principal) reviews and approves the leave
     const principalReview = await request(app)
@@ -312,7 +291,6 @@ describe('Phase 2 — Complete User Management & Approval Workflow', () => {
         whatsAppNumber: '+1-555-0987',
         userCategory: 'TEACHING_STAFF',
         role: 'FACULTY',
-        departmentId: csDeptId,
       });
 
     // Session 1 (Desktop)

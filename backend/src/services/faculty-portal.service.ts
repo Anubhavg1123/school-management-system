@@ -1,8 +1,7 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
 import { AuditService } from './audit.service';
-
-const prisma = new PrismaClient();
+import { calculateAttendanceSummary } from '../utils/attendance-math';
 
 export class FacultyPortalService {
   /**
@@ -12,7 +11,6 @@ export class FacultyPortalService {
     const faculty = await prisma.faculty.findUnique({
       where: { userId },
       include: {
-        department: true,
         user: true,
       },
     });
@@ -96,7 +94,7 @@ export class FacultyPortalService {
         room: true,
         timeSlot: true,
       },
-      orderBy: { timeSlot: { periodNumber: 'asc' } },
+      orderBy: { timeSlot: { startTime: 'asc' } },
     });
 
     // Substitute classes assigned to this faculty for today
@@ -189,11 +187,8 @@ export class FacultyPortalService {
         firstName: faculty.user.firstName,
         lastName: faculty.user.lastName,
         email: faculty.user.email,
-        department: faculty.department.name,
-        departmentCode: faculty.department.code,
         designation: faculty.designation,
         joiningDate: faculty.joiningDate,
-        isHod: faculty.isHod,
         isCoordinator: !!coordinatorSection,
         coordinatedSection: coordinatorSection
           ? {
@@ -286,11 +281,8 @@ export class FacultyPortalService {
       gender: user.gender,
       emergencyContactName: user.emergencyContactName,
       emergencyContactPhone: user.emergencyContactPhone,
-      department: faculty.department.name,
-      departmentCode: faculty.department.code,
       designation: faculty.designation,
       joiningDate: faculty.joiningDate,
-      isHod: faculty.isHod,
       status: faculty.status,
       coordinatorSection: coordinatorSection
         ? `${coordinatorSection.class.name} - ${coordinatorSection.name}`
@@ -412,7 +404,6 @@ export class FacultyPortalService {
       include: {
         user: true,
         section: { include: { class: true } },
-        department: true,
         studentAttendances: {
           select: { status: true },
         },
@@ -421,16 +412,12 @@ export class FacultyPortalService {
     });
 
     return students.map((std) => {
-      const totalAttendances = std.studentAttendances.length;
-      const presentCount = std.studentAttendances.filter(
-        (a) => a.status === 'PRESENT' || a.status === 'ACADEMIC_BYPASS'
-      ).length;
-      const attendancePercentage =
-        totalAttendances > 0 ? Math.round((presentCount / totalAttendances) * 100) : 100;
+      const att = calculateAttendanceSummary(std.studentAttendances);
 
       return {
         id: std.id,
         userId: std.userId,
+        campusId: std.campusId,
         admissionNumber: std.admissionNumber,
         enrollmentNumber: std.enrollmentNumber,
         rollNumber: std.rollNumber,
@@ -440,9 +427,8 @@ export class FacultyPortalService {
         phone: std.user.phone,
         className: std.section?.class.name,
         sectionName: std.section?.name,
-        department: std.department?.name || 'General',
-        attendancePercentage,
-        isLowAttendance: attendancePercentage < 75,
+        attendancePercentage: att.attendancePercentage,
+        isLowAttendance: att.attendancePercentage < 75,
         status: std.status,
       };
     });
@@ -459,7 +445,6 @@ export class FacultyPortalService {
       include: {
         user: true,
         section: { include: { class: true } },
-        department: true,
         guardians: { where: { isPrimary: true } },
         studentAttendances: {
           include: {
@@ -483,14 +468,11 @@ export class FacultyPortalService {
       }
     }
 
-    const totalMarked = student.studentAttendances.length;
-    const presentMarked = student.studentAttendances.filter(
-      (a) => a.status === 'PRESENT' || a.status === 'ACADEMIC_BYPASS'
-    ).length;
-    const overallPercentage = totalMarked > 0 ? Math.round((presentMarked / totalMarked) * 100) : 100;
+    const att = calculateAttendanceSummary(student.studentAttendances);
 
     return {
       studentId: student.id,
+      campusId: student.campusId,
       admissionNumber: student.admissionNumber,
       enrollmentNumber: student.enrollmentNumber,
       rollNumber: student.rollNumber,
@@ -503,7 +485,6 @@ export class FacultyPortalService {
       bloodGroup: student.bloodGroup,
       className: student.section?.class.name,
       sectionName: student.section?.name,
-      department: student.department?.name || 'General',
       primaryGuardian: student.guardians[0]
         ? {
             fullName: student.guardians[0].fullName,
@@ -512,10 +493,10 @@ export class FacultyPortalService {
           }
         : null,
       attendanceStats: {
-        totalSessions: totalMarked,
-        presentSessions: presentMarked,
-        overallPercentage,
-        isLowAttendance: overallPercentage < 75,
+        totalSessions: att.totalSessions,
+        presentSessions: att.effectivePresentCount,
+        overallPercentage: att.attendancePercentage,
+        isLowAttendance: att.attendancePercentage < 75,
       },
     };
   }
@@ -539,7 +520,7 @@ export class FacultyPortalService {
         room: true,
         timeSlot: true,
       },
-      orderBy: [{ dayOfWeek: 'asc' }, { timeSlot: { periodNumber: 'asc' } }],
+      orderBy: [{ dayOfWeek: 'asc' }, { timeSlot: { sortOrder: 'asc' } }],
     });
 
     const substituteAssignments = await prisma.substituteFacultyAssignment.findMany({
@@ -559,7 +540,8 @@ export class FacultyPortalService {
       regularTimetable: timetableEntries.map((t) => ({
         id: t.id,
         dayOfWeek: t.dayOfWeek,
-        periodNumber: t.timeSlot.periodNumber,
+        sortOrder: t.timeSlot.sortOrder,
+        slotType: t.timeSlot.slotType,
         periodName: t.timeSlot.name,
         startTime: t.timeSlot.startTime,
         endTime: t.timeSlot.endTime,
@@ -573,7 +555,8 @@ export class FacultyPortalService {
       substituteClasses: substituteAssignments.map((sub) => ({
         id: sub.id,
         date: sub.date,
-        periodNumber: sub.timeSlot.periodNumber,
+        sortOrder: sub.timeSlot.sortOrder,
+        slotType: sub.timeSlot.slotType,
         periodName: sub.timeSlot.name,
         startTime: sub.timeSlot.startTime,
         endTime: sub.timeSlot.endTime,

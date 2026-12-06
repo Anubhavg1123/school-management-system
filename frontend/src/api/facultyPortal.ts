@@ -14,11 +14,8 @@ export interface FacultyProfile {
   gender?: string;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
-  department: string;
-  departmentCode: string;
   designation: string;
   joiningDate?: string;
-  isHod: boolean;
   status: string;
   coordinatorSection?: string | null;
   assignedSubjects: Array<{
@@ -38,10 +35,7 @@ export interface DashboardData {
     firstName: string;
     lastName: string;
     email: string;
-    department: string;
-    departmentCode: string;
     designation: string;
-    isHod: boolean;
     isCoordinator: boolean;
     coordinatedSection?: { sectionId: string; sectionName: string; className: string } | null;
   };
@@ -112,7 +106,6 @@ export interface AssignedStudent {
   phone?: string;
   className: string;
   sectionName: string;
-  department: string;
   attendancePercentage: number;
   isLowAttendance: boolean;
   status: string;

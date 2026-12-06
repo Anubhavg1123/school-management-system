@@ -34,16 +34,21 @@ describe('Phase 15 — Complete Institutional Integration, Reporting, Data Migra
       studentRole = await prisma.role.create({ data: { name: 'STUDENT', displayName: 'Student' } });
     }
 
-    // 2. Academic Year
-    academicYear = await prisma.academicYear.findFirst({ where: { isCurrent: true } });
-      academicYear = await prisma.academicYear.create({
-        data: {
-          name: `2026-2027 Phase 15 Go-Live Year ${timestamp}`,
-          startDate: new Date('2026-06-01'),
-          endDate: new Date('2027-05-31'),
-          isCurrent: true,
-        },
-      });
+    // 2. Academic Year (must have enrollmentPrefix configured)
+    await prisma.academicYear.updateMany({
+      where: { isCurrent: true },
+      data: { isCurrent: false },
+    });
+    academicYear = await prisma.academicYear.create({
+      data: {
+        name: `2026-2027 Phase 15 Go-Live Year ${timestamp}`,
+        startDate: new Date('2026-06-01'),
+        endDate: new Date('2027-05-31'),
+        enrollmentPrefix: `P${String(timestamp).slice(-3)}`,
+        enrollmentSeqLength: 4,
+        isCurrent: true,
+      },
+    });
 
     // 3. Super Admin User & UserRole
     const adminUser = await prisma.user.create({
@@ -100,6 +105,7 @@ describe('Phase 15 — Complete Institutional Integration, Reporting, Data Migra
     studentRecord = await prisma.student.create({
       data: {
         userId: studentUser.id,
+        campusId: `8${timestamp.toString().slice(-4)}`,
         admissionNumber: `ADM-P15-${timestamp}`,
         academicYearId: academicYear.id,
         gender: 'MALE',
@@ -110,22 +116,19 @@ describe('Phase 15 — Complete Institutional Integration, Reporting, Data Migra
     });
   });
 
-  // TEST 1: Go-Live Readiness Verification
-  it('1. GET /api/admin/go-live-check should return subsystem evaluation', async () => {
-    const res = await request(app)
+  // TEST 1: System Config Verification (go-live-check removed for production)
+  it('1. GET /api/admin/config-check should evaluate runtime readiness & go-live-check returns 404', async () => {
+    const legacyRes = await request(app)
       .get('/api/admin/go-live-check')
       .set('Authorization', `Bearer ${adminToken}`);
+    expect(legacyRes.status).toBe(404);
 
+    const res = await request(app)
+      .get('/api/admin/config-check')
+      .set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data).toHaveProperty('overallStatus');
-    expect(res.body.data).toHaveProperty('checks');
-    expect(Array.isArray(res.body.data.checks)).toBe(true);
-    expect(res.body.data.summary.total).toBeGreaterThan(5);
-
-    const checkNames = res.body.data.checks.map((c: any) => c.name);
-    expect(checkNames).toContain('Database Connectivity');
-    expect(checkNames).toContain('Active Academic Year');
+    expect(res.body.data).toHaveProperty('databaseUrl');
   });
 
   // TEST 2: Configuration & Posture Inspection
@@ -141,9 +144,9 @@ describe('Phase 15 — Complete Institutional Integration, Reporting, Data Migra
   });
 
   // TEST 3: RBAC Protection on Admin Endpoint
-  it('3. GET /api/admin/go-live-check should reject student requests with 403', async () => {
+  it('3. GET /api/admin/config-check should reject student requests with 403', async () => {
     const res = await request(app)
-      .get('/api/admin/go-live-check')
+      .get('/api/admin/config-check')
       .set('Authorization', `Bearer ${studentToken}`);
 
     expect(res.status).toBe(403);

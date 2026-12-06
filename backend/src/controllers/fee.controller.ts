@@ -14,7 +14,6 @@ const createFeeStructureSchema = z.object({
   name: z.string().min(2, 'Structure name is required'),
   academicYearId: z.string().min(1, 'Academic year is required'),
   classId: z.string().optional(),
-  departmentId: z.string().optional(),
   description: z.string().optional(),
   items: z.array(
     z.object({
@@ -86,11 +85,10 @@ export class FeeController {
   // ----------------------------------------------------
   static async getStructures(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const { academicYearId, classId, departmentId } = req.query;
+      const { academicYearId, classId } = req.query;
       const structures = await FeeService.getFeeStructures({
         academicYearId: academicYearId as string,
         classId: classId as string,
-        departmentId: departmentId as string,
       });
       res.status(200).json({ success: true, data: structures });
     } catch (err) {
@@ -225,10 +223,9 @@ export class FeeController {
 
   static async getOutstandingReport(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const { classId, departmentId, status, page, limit, format } = req.query;
+      const { classId, status, page, limit, format } = req.query;
       const result = await FeeService.getOutstandingReport({
         classId: classId as string,
-        departmentId: departmentId as string,
         status: status as string,
         page: page ? parseInt(page as string, 10) : 1,
         limit: limit ? parseInt(limit as string, 10) : 25,
@@ -240,7 +237,6 @@ export class FeeController {
           'Student Name',
           'Class',
           'Section',
-          'Department',
           'Fee Structure',
           'Net Payable',
           'Total Paid',
@@ -255,7 +251,6 @@ export class FeeController {
           `"${r.studentName}"`,
           `"${r.className}"`,
           `"${r.sectionName}"`,
-          `"${r.departmentName}"`,
           `"${r.feeStructureName}"`,
           r.netPayable,
           r.totalPaid,

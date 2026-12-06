@@ -1,6 +1,7 @@
 import { prisma } from '../prisma';
 import { AppError } from '../middleware/errorHandler';
 import { AuditService } from './audit.service';
+import { generateNextCampusId, generateNextEnrollmentNumber } from '../utils/id-generator';
 
 export interface ImportPreviewResult {
   importLogId: string;
@@ -199,6 +200,9 @@ export class DataImportService {
     for (const row of pendingRows) {
       const data: Record<string, string> = JSON.parse(row.rowData);
       try {
+        const campusId = await generateNextCampusId(confirmedByUserId);
+        const { enrollmentNumber } = await generateNextEnrollmentNumber(academicYearId);
+
         await prisma.$transaction(async (tx) => {
           // Create User account
           const username = (data['email'].split('@')[0] + Math.floor(Math.random() * 1000)).toLowerCase();
@@ -220,7 +224,9 @@ export class DataImportService {
           await tx.student.create({
             data: {
               userId: user.id,
+              campusId,
               admissionNumber: data['admission_number'],
+              enrollmentNumber,
               academicYearId,
               gender: data['gender'].toUpperCase() as any,
               dateOfBirth: data['date_of_birth'] ? new Date(data['date_of_birth']) : new Date('2000-01-01'),

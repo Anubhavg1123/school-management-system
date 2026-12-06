@@ -342,8 +342,8 @@ export const OperationsIntelligenceHub: React.FC = () => {
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
                 <div className="p-3 bg-slate-50 rounded-lg">
-                  <span className="text-slate-400">Department</span>
-                  <div className="font-semibold text-slate-700 mt-0.5">{student360Data.department?.name || '—'}</div>
+                  <span className="text-slate-400">Campus ID</span>
+                  <div className="font-semibold text-slate-700 mt-0.5">{student360Data.campusId || '—'}</div>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-lg">
                   <span className="text-slate-400">Section</span>

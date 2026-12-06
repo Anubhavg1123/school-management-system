@@ -20,7 +20,6 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
   let otherFacultyUser: any;
 
   let academicYear: any;
-  let department: any;
   let testClass: any;
   let sectionA: any;
   let sectionB: any;
@@ -71,7 +70,7 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
     await prisma.user.deleteMany({ where: { email: { in: testEmails } } });
 
     // Ensure roles exist
-    const roles = ['SUPER_ADMIN', 'OFFICE_ADMIN', 'HOD', 'FACULTY', 'STUDENT', 'GUARDIAN'];
+    const roles = ['SUPER_ADMIN', 'OFFICE_ADMIN', 'FACULTY', 'STUDENT', 'PARENT'];
     for (const r of roles) {
       await prisma.role.upsert({
         where: { name: r },
@@ -82,7 +81,7 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
 
     const passwordHash = await bcrypt.hash('Admin@SecurePassword2026!', 10);
 
-    // 2. Create or find Academic Year and Department
+    // 2. Create or find Academic Year
     academicYear = await prisma.academicYear.findFirst({ where: { isCurrent: true } });
     if (!academicYear) {
       academicYear = await prisma.academicYear.create({
@@ -90,17 +89,8 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
           name: '2026-2027 Academic Year',
           startDate: new Date('2026-06-01'),
           endDate: new Date('2027-05-31'),
+          enrollmentPrefix: '26',
           isCurrent: true,
-        },
-      });
-    }
-
-    department = await prisma.department.findUnique({ where: { code: 'SCI' } });
-    if (!department) {
-      department = await prisma.department.create({
-        data: {
-          code: 'SCI',
-          name: 'Science Department',
         },
       });
     }
@@ -158,7 +148,6 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
             employeeCode: 'FAC-001',
             designation: 'Teacher',
             status: 'ACTIVE',
-            departmentId: department.id,
           },
         },
       },
@@ -183,7 +172,6 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
             employeeCode: 'FAC-002',
             designation: 'Senior Teacher',
             status: 'ACTIVE',
-            departmentId: department.id,
           },
         },
       },
@@ -208,7 +196,6 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
             employeeCode: 'FAC-003',
             designation: 'Assistant Teacher',
             status: 'ACTIVE',
-            departmentId: department.id,
           },
         },
       },
@@ -218,10 +205,11 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
     // 7. Create Class
     testClass = await prisma.class.create({
       data: {
-        name: 'Grade 10',
+        name: 'Class 10',
         code: 'G10',
+        order: 10,
+        educationLevel: 'SECONDARY',
         academicYearId: academicYear.id,
-        departmentId: department.id,
       },
     });
 
@@ -261,28 +249,30 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
       },
     });
 
-    timeSlot = await prisma.timeSlot.upsert({
+    let existingSlot = await prisma.timeSlot.findFirst({
       where: {
-        academicYearId_dayOfWeek_periodNumber: {
-          academicYearId: academicYear.id,
-          dayOfWeek: 'MONDAY',
-          periodNumber: 1,
-        },
-      },
-      update: {
-        name: 'Period 1',
-        startTime: '09:00',
-        endTime: '10:00',
-      },
-      create: {
         academicYearId: academicYear.id,
         dayOfWeek: 'MONDAY',
-        periodNumber: 1,
-        name: 'Period 1',
         startTime: '09:00',
         endTime: '10:00',
       },
     });
+    timeSlot = existingSlot
+      ? await prisma.timeSlot.update({
+          where: { id: existingSlot.id },
+          data: { name: 'Session 1', startTime: '09:00', endTime: '10:00', sortOrder: 1 },
+        })
+      : await prisma.timeSlot.create({
+          data: {
+            academicYearId: academicYear.id,
+            dayOfWeek: 'MONDAY',
+            sortOrder: 1,
+            slotType: 'TEACHING',
+            name: 'Session 1',
+            startTime: '09:00',
+            endTime: '10:00',
+          },
+        });
 
     // Create Student in Section A
     const stdAUser = await prisma.user.create({
@@ -303,10 +293,10 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
     studentSectionA = await prisma.student.create({
       data: {
         userId: stdAUser.id,
+        campusId: '99101',
         admissionNumber: 'ADM-1001',
         rollNumber: '101',
         sectionId: sectionA.id,
-        departmentId: department.id,
         status: 'ACTIVE',
       },
     });
@@ -330,10 +320,10 @@ describe('Attendance Rules & Class Coordinator Permissions Test Suite', () => {
     studentSectionB = await prisma.student.create({
       data: {
         userId: stdBUser.id,
+        campusId: '99102',
         admissionNumber: 'ADM-1002',
         rollNumber: '102',
         sectionId: sectionB.id,
-        departmentId: department.id,
         status: 'ACTIVE',
       },
     });

@@ -86,7 +86,7 @@ export const AssetInventoryPage: React.FC = () => {
             Institutional Asset & Consumables Inventory
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Track equipment lifecycle, maintenance schedules, departmental assignments, and consumable stock thresholds.
+            Track school equipment lifecycle, maintenance schedules, facility allocations, and consumable stock thresholds.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -380,7 +380,7 @@ export const AssetInventoryPage: React.FC = () => {
                   value={txReason}
                   onChange={(e) => setTxReason(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  placeholder="e.g. Issued to Examination Department"
+                  placeholder="e.g. Issued to Science Laboratory"
                 />
               </div>
 

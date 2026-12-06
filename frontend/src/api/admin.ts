@@ -1,18 +1,5 @@
 import { apiClient } from './client';
 
-export interface GoLiveCheck {
-  name: string;
-  status: 'PASS' | 'WARNING' | 'FAIL';
-  message: string;
-  required: boolean;
-}
-
-export interface GoLiveResult {
-  overallStatus: 'READY' | 'READY_WITH_WARNINGS' | 'NOT_READY';
-  checks: GoLiveCheck[];
-  summary: { pass: number; warning: number; fail: number; total: number };
-}
-
 export interface ConfigCheckResult {
   nodeEnv: string;
   apiPrefix: string;
@@ -78,9 +65,6 @@ export interface AttendanceReconciliationResult {
 }
 
 export const adminApi = {
-  getGoLiveCheck: (): Promise<GoLiveResult> =>
-    apiClient.get('/admin/go-live-check').then((r) => r.data.data),
-
   getConfigCheck: (): Promise<ConfigCheckResult> =>
     apiClient.get('/admin/config-check').then((r) => r.data.data),
 

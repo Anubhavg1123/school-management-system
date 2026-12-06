@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { getPrincipalDashboard, getExecutiveSummary, getDepartmentOverview, searchGlobal, getSystemHealth } from '../../api/principal';
+import { getPrincipalDashboard, getExecutiveSummary, searchGlobal, getSystemHealth } from '../../api/principal';
+import { academicApi } from '../../api/academic';
 import { 
   Building2, Users, GraduationCap, DollarSign, Activity, Search, ShieldCheck, 
   AlertTriangle, CheckCircle, Clock, FileText, Bell, RefreshCw
@@ -8,7 +9,7 @@ import {
 export const PrincipalDashboard: React.FC = () => {
   const [metrics, setMetrics] = useState<any>(null);
   const [executiveSummary, setExecutiveSummary] = useState<any>(null);
-  const [departments, setDepartments] = useState<any[]>([]);
+  const [classesOverview, setClassesOverview] = useState<any[]>([]);
   const [health, setHealth] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<'academic' | 'staff' | 'finance' | 'operations' | 'communication'>('academic');
   const [searchQuery, setSearchQuery] = useState('');
@@ -18,15 +19,15 @@ export const PrincipalDashboard: React.FC = () => {
   const fetchDashboard = async () => {
     setLoading(true);
     try {
-      const [m, summary, depts, h] = await Promise.all([
+      const [m, summary, clsRes, h] = await Promise.all([
         getPrincipalDashboard(),
         getExecutiveSummary(),
-        getDepartmentOverview(),
+        academicApi.getClasses(),
         getSystemHealth(),
       ]);
       setMetrics(m);
       setExecutiveSummary(summary);
-      setDepartments(depts);
+      setClassesOverview(clsRes.success && clsRes.data ? clsRes.data : []);
       setHealth(h);
     } catch (err) {
       console.error('Failed to load Principal Dashboard data:', err);
@@ -334,22 +335,22 @@ export const PrincipalDashboard: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {departments.length === 0 ? (
+              {classesOverview.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-gray-400">
                     No active school classes registered yet. Create classes in Academic Structure as admissions begin.
                   </td>
                 </tr>
               ) : (
-                departments.map((d) => (
-                  <tr key={d.id} className="border-b hover:bg-gray-50 transition">
-                    <td className="py-3 px-4 font-semibold text-indigo-600">{d.name}</td>
-                    <td className="py-3 px-4 text-gray-700">{d.code}</td>
-                    <td className="py-3 px-4 text-gray-700">{d.classCount || d.sectionsCount || 1} Sections</td>
-                    <td className="py-3 px-4 text-gray-700 font-medium">{d.studentCount || 0} Students</td>
+                classesOverview.map((c) => (
+                  <tr key={c.id} className="border-b hover:bg-gray-50 transition">
+                    <td className="py-3 px-4 font-semibold text-indigo-600">{c.name}</td>
+                    <td className="py-3 px-4 text-gray-700">{c.code}</td>
+                    <td className="py-3 px-4 text-gray-700">{c.sections?.length || 0} Sections</td>
+                    <td className="py-3 px-4 text-gray-700 font-medium">{c.activeStudentCount ?? 0} Students</td>
                     <td className="py-3 px-4">
-                      <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-700">
-                        {d.status || 'ACTIVE'}
+                      <span className={`px-2.5 py-1 text-xs font-semibold rounded-full ${c.isActive !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                        {c.isActive !== false ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </td>
                   </tr>

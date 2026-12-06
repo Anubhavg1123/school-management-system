@@ -17,7 +17,7 @@ export const attendanceApi = {
     const res = await apiClient.get('/attendance/my-records', { params });
     return res.data;
   },
-  getRecords: async (params?: { page?: number; limit?: number; date?: string; status?: string; departmentId?: string; role?: string }) => {
+  getRecords: async (params?: { page?: number; limit?: number; date?: string; status?: string; role?: string }) => {
     const res = await apiClient.get('/attendance/records', { params });
     return res.data;
   },

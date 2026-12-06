@@ -13,7 +13,7 @@ smartCampusRouter.get('/live-status', SmartCampusController.getLiveOccupancy);
 smartCampusRouter.get('/vehicle-alerts', requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.NON_FACULTY]), SmartCampusController.getVehicleAlerts);
 
 // Pre-registration
-smartCampusRouter.post('/pre-register-visitor', requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY, UserRoleEnum.NON_FACULTY]), SmartCampusController.preRegisterVisitor);
+smartCampusRouter.post('/pre-register-visitor', requireRoles([UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY, UserRoleEnum.NON_FACULTY]), SmartCampusController.preRegisterVisitor);
 smartCampusRouter.get('/pre-registered-visitors', SmartCampusController.getPreRegisteredVisitors);
 
 // Security Fast-Track check-in

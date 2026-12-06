@@ -202,7 +202,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             <NavLink
               key={link.path}
               to={link.path}
-              end={link.path === '/principal' || link.path === '/office' || link.path === '/hod' || link.path === '/faculty' || link.path === '/staff'}
+              end={link.path === '/principal' || link.path === '/office' || link.path === '/faculty' || link.path === '/staff'}
               onClick={() => onClose && onClose()}
               className={({ isActive }) =>
                 clsx(

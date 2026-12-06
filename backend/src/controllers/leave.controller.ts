@@ -47,7 +47,6 @@ export class LeaveController {
   static async getPendingLeaves(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const leaves = await LeaveService.getPendingLeaves({
-        departmentId: req.user!.departmentId || undefined,
         userRole: req.user!.activeRole,
       });
       return sendSuccess(res, leaves, 200);
@@ -64,7 +63,6 @@ export class LeaveController {
         id,
         reviewerId: req.user!.id,
         reviewerRole: req.user!.activeRole,
-        reviewerDepartmentId: req.user!.departmentId,
         action: req.body.action,
         rejectionReason: req.body.rejectionReason,
         ipAddress: typeof ipAddress === 'string' ? ipAddress : undefined,

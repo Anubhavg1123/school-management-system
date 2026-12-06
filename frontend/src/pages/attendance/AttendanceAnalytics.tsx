@@ -132,10 +132,6 @@ export const AttendanceAnalytics: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Department:</span>
-                  <span className="font-medium text-gray-800">{historyData.student.department || 'General'}</span>
-                </div>
-                <div className="flex justify-between">
                   <span className="text-gray-400">Roll Number:</span>
                   <span className="font-mono text-gray-800">{historyData.student.rollNumber || '—'}</span>
                 </div>

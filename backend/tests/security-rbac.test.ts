@@ -36,17 +36,10 @@ describe('Security, Lockout & RBAC Advanced Suite', () => {
       });
     const adminToken = adminLogin.body.data.tokens.accessToken;
 
-    // Create a dept
-    const dept = await prisma.department.upsert({
-      where: { code: 'SEC_DEPT' },
-      update: {},
-      create: { code: 'SEC_DEPT', name: 'Security Department' },
-    });
-
     await request(app)
       .post(`/api/registrations/${regId}/approve`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ departmentId: dept.id });
+      .send({ role: 'FACULTY' });
 
     const u = await prisma.user.findUnique({ where: { email: lockoutEmail } });
     userId = u!.id;

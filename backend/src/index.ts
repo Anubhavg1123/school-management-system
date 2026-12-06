@@ -2,14 +2,18 @@ import { createApp } from './app';
 import { config } from './config';
 import { logger } from './utils/logger';
 import { prisma } from './prisma';
+import { enforceProductionStartupValidation } from './utils/config-validator';
 
 const app = createApp();
 
 const startServer = async () => {
   try {
-    // Verify database connection
+    enforceProductionStartupValidation();
+
+    // Verify MongoDB Atlas connection
     await prisma.$connect();
-    logger.info('Connected to Relational Database successfully.');
+    await prisma.$runCommandRaw({ ping: 1 });
+    logger.info('Connected to MongoDB Atlas database successfully.');
 
     const server = app.listen(config.port, () => {
       logger.info(`🚀 School Management Backend running in ${config.nodeEnv} mode on port ${config.port}`);

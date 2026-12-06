@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { feesApi } from '../../api/fees';
+import { apiClient } from '../../api/client';
 import { academicApi } from '../../api/academic';
 import { Card } from '../../components/ui/Card';
 import { StatCard } from '../../components/ui/StatCard';
@@ -283,8 +284,23 @@ export const FeeManagement: React.FC = () => {
     }
   };
 
-  const handleDownloadOutstandingCsv = () => {
-    window.open(feesApi.downloadOutstandingCsvUrl(), '_blank');
+  const handleDownloadOutstandingCsv = async () => {
+    try {
+      const res = await apiClient.get('/fees/reports/outstanding', {
+        params: { format: 'csv' },
+        responseType: 'blob',
+      });
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `outstanding-fees-${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      alert(err.response?.data?.error?.message || 'Failed to download outstanding fees CSV.');
+    }
   };
 
   if (isLoading) {

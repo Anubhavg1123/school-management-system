@@ -142,7 +142,6 @@ export class OperationsIntelligenceService {
       where: { id: studentId },
       include: {
         user: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
-        department: { select: { id: true, name: true, code: true } },
         section: { select: { id: true, name: true, class: { select: { name: true } } } },
         guardians: true,
         feeAssignments: { include: { feeStructure: true } },
@@ -171,7 +170,6 @@ export class OperationsIntelligenceService {
       include: {
         facultyProfile: {
           include: {
-            department: true,
             subjectAssignments: { include: { subject: true, class: true } },
             timetableEntries: { include: { subject: true, class: true, room: true } },
           },

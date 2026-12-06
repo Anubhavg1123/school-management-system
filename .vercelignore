@@ -1,0 +1,11 @@
+.git
+backend
+docs
+node_modules
+*/node_modules
+**/node_modules
+*/dist
+*.db
+.env
+.env.*
+!.env.example

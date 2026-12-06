@@ -7,7 +7,6 @@ import { z } from 'zod';
 const assignRoleSchema = z.object({
   targetUserId: z.string().min(1, 'Target user ID required'),
   roleName: z.string().min(1, 'Role name required'),
-  departmentId: z.string().optional(),
 });
 
 const suspendUserSchema = z.object({
@@ -25,8 +24,7 @@ export class PermissionController {
     const updated = await PermissionService.assignUserRole(
       req.user!.id,
       validated.targetUserId,
-      validated.roleName,
-      validated.departmentId
+      validated.roleName
     );
     return sendSuccess(res, updated, 200);
   }

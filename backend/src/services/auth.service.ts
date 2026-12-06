@@ -22,8 +22,7 @@ export class AuthService {
     emergencyContactName?: string;
     emergencyContactPhone?: string;
     userCategory?: string;
-    requestedRole: string;
-    departmentId?: string;
+    requestedRole?: string;
     applicationNotes?: string;
     idProofUrl?: string;
     idProofType?: string;
@@ -43,7 +42,7 @@ export class AuthService {
       throw new AppError('An account with this email already exists.', 409, 'EMAIL_EXISTS');
     }
 
-    const existingUsername = await prisma.user.findUnique({ where: { username: data.username.toLowerCase() } });
+    const existingUsername = await prisma.user.findFirst({ where: { username: data.username.toLowerCase() } });
     if (existingUsername) {
       throw new AppError('This username is already taken.', 409, 'USERNAME_TAKEN');
     }
@@ -52,15 +51,15 @@ export class AuthService {
     const forbiddenSelfRoles = ['HOD', 'SUPER_ADMIN', 'PRINCIPAL', 'COORDINATOR', 'CLASS_COORDINATOR'];
     if (data.requestedRole && forbiddenSelfRoles.includes(data.requestedRole.toUpperCase())) {
       throw new AppError(
-        'Higher administrative and department leadership roles (HOD, Class Coordinator, Principal) cannot be requested via self-registration. They must be appointed by institutional authorities.',
+        'Administrative leadership roles (Principal, Class Coordinator) cannot be requested via self-registration. They must be assigned by school authorities.',
         400,
         'UNAUTHORIZED_ROLE_REQUEST'
       );
     }
 
     // Resolve requested role from category if needed
-    let targetRoleName = data.requestedRole;
-    if (!targetRoleName) {
+    let targetRoleName = (data.requestedRole || '').trim().toUpperCase();
+    if (!targetRoleName || targetRoleName === 'ADMINISTRATIVE') {
       if (data.userCategory === 'TEACHING_STAFF') targetRoleName = 'FACULTY';
       else if (data.userCategory === 'NON_TEACHING_STAFF') targetRoleName = 'NON_FACULTY';
       else if (data.userCategory === 'ADMINISTRATIVE') targetRoleName = 'OFFICE_ADMIN';
@@ -105,7 +104,6 @@ export class AuthService {
         data: {
           userId: user.id,
           requestedRoleId: role.id,
-          departmentId: data.departmentId || null,
           dob: data.dob ? new Date(data.dob) : null,
           gender: data.gender || null,
           whatsAppNumber: data.whatsAppNumber || null,
@@ -129,7 +127,7 @@ export class AuthService {
       action: 'USER_REGISTRATION_SUBMITTED',
       entityType: 'RegistrationRequest',
       entityId: result.registration.id,
-      afterState: { email: result.user.email, role: targetRoleName, dept: data.departmentId },
+      afterState: { email: result.user.email, role: targetRoleName },
       ipAddress: data.ipAddress,
       userAgent: data.userAgent,
     });
@@ -267,7 +265,7 @@ export class AuthService {
       user.status === 'ROLE_ASSIGNMENT_REQUIRED'
     ) {
       throw new AppError(
-        'Your account has been approved, but an operational role has not yet been assigned. Please contact the school administrator.',
+        'Account status: APPROVED — ROLE ASSIGNMENT REQUIRED. Login is blocked until an administrator assigns your operational role.',
         403,
         'ROLE_ASSIGNMENT_REQUIRED'
       );
@@ -281,18 +279,21 @@ export class AuthService {
       throw new AppError('Your account is deactivated. Please contact the administrator.', 403, 'ACCOUNT_INACTIVE');
     }
 
-    // Extract roles
-    const assignedRoles = user.userRoles.map((ur) => ur.role.name);
+    // Extract roles (excluding deprecated HOD role)
+    const assignedRoles = user.userRoles.map((ur) => ur.role.name).filter((r) => r !== 'HOD');
     if (assignedRoles.length === 0) {
       throw new AppError(
-        'Your account has been approved, but an operational role has not yet been assigned. Please contact the school administrator.',
+        'Account status: APPROVED — ROLE ASSIGNMENT REQUIRED. Login is blocked until an administrator assigns your operational role.',
         403,
         'ROLE_ASSIGNMENT_REQUIRED'
       );
     }
 
     // Role Selection Verification
-    let activeRole = assignedRoles[0];
+    let activeRole =
+      user.activeRole && assignedRoles.includes(user.activeRole)
+        ? user.activeRole
+        : assignedRoles[0];
     if (data.selectedRole) {
       if (!assignedRoles.includes(data.selectedRole)) {
         await AuditService.log({
@@ -313,9 +314,6 @@ export class AuthService {
       }
       activeRole = data.selectedRole;
     }
-
-    const activeUserRole = user.userRoles.find((ur) => ur.role.name === activeRole);
-    const departmentId = activeUserRole?.departmentId || null;
 
     // Permissions
     const permissionSet = new Set<string>();
@@ -343,7 +341,6 @@ export class AuthService {
       username: user.username || undefined,
       roles: assignedRoles,
       activeRole,
-      departmentId: departmentId || undefined,
     };
 
     const accessToken = generateAccessToken(tokenPayload);
@@ -383,7 +380,6 @@ export class AuthService {
         status: user.status,
         roles: assignedRoles,
         activeRole,
-        departmentId,
         permissions,
       },
       tokens: {
@@ -424,10 +420,14 @@ export class AuthService {
       throw new AppError('User account is not active.', 403, 'ACCOUNT_INACTIVE');
     }
 
-    const assignedRoles = user.userRoles.map((ur) => ur.role.name);
+    const assignedRoles = user.userRoles.map((ur) => ur.role.name).filter((r) => r !== 'HOD');
     const activeRole = payload.activeRole && assignedRoles.includes(payload.activeRole)
       ? payload.activeRole
-      : assignedRoles[0];
+      : (user.activeRole && assignedRoles.includes(user.activeRole) ? user.activeRole : assignedRoles[0]);
+
+    if (!activeRole) {
+      throw new AppError('ROLE_ASSIGNMENT_REQUIRED', 403, 'ROLE_ASSIGNMENT_REQUIRED');
+    }
 
     const newTokenPayload = {
       userId: user.id,
@@ -435,7 +435,6 @@ export class AuthService {
       username: user.username || undefined,
       roles: assignedRoles,
       activeRole,
-      departmentId: payload.departmentId || undefined,
     };
 
     const newAccessToken = generateAccessToken(newTokenPayload);

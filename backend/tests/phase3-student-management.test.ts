@@ -41,7 +41,7 @@ describe('Phase 3 — Student Admission & Complete Student Management Suite', ()
       officeAdminToken = superAdminToken;
     }
 
-    // 3. Setup Academic Year, Department, Class & Sections
+    // 3. Setup Academic Year, Class & Sections
     const yearRes = await request(app)
       .post('/api/academic/years')
       .set('Authorization', `Bearer ${superAdminToken}`)
@@ -49,27 +49,19 @@ describe('Phase 3 — Student Admission & Complete Student Management Suite', ()
         name: `AY-${Date.now()}`,
         startDate: '2026-06-01',
         endDate: '2027-04-30',
+        enrollmentPrefix: '26',
         isCurrent: true,
       });
     academicYearId = yearRes.body.data.id;
-
-    const deptRes = await request(app)
-      .post('/api/academic/departments')
-      .set('Authorization', `Bearer ${superAdminToken}`)
-      .send({
-        code: `P3D${Date.now().toString().slice(-4)}`,
-        name: 'Computer Science & Engineering',
-        description: 'Phase 3 Department',
-      });
-    departmentId = deptRes.body.data.id;
 
     const classRes = await request(app)
       .post('/api/academic/classes')
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({
-        name: 'Grade 10 - Advanced Computer Science',
+        name: 'Class 10',
         code: `CLS-P3-${Date.now().toString().slice(-4)}`,
-        departmentId,
+        order: 10,
+        educationLevel: 'SECONDARY',
         academicYearId,
       });
     classId = classRes.body.data.id;
@@ -119,7 +111,6 @@ describe('Phase 3 — Student Admission & Complete Student Management Suite', ()
       enrollmentNumber: uniqueEnrNo,
       rollNumber: '10A-01',
       academicYearId,
-      departmentId,
       sectionId: sectionAId,
       previousSchool: 'Springfield Middle School',
       previousGrade: 'Grade 9',
@@ -158,7 +149,7 @@ describe('Phase 3 — Student Admission & Complete Student Management Suite', ()
     expect(dbStudent?.guardians.length).toBe(1);
     expect(dbStudent?.guardians[0].fullName).toBe('Robert Miller');
     expect(dbStudent?.transferHistory.length).toBe(1);
-    expect(dbStudent?.transferHistory[0].reason).toContain('Initial enrollment');
+    expect(dbStudent?.transferHistory[0].reason).toMatch(/Initial (admission|enrollment)/i);
   });
 
   it('2. should search students by multiple criteria (name, admission no, whatsapp, section) with pagination', async () => {
@@ -199,7 +190,7 @@ describe('Phase 3 — Student Admission & Complete Student Management Suite', ()
     expect(res.body.data.admissionNumber).toBe(uniqueAdmNo);
     expect(res.body.data.guardians.length).toBe(1);
     expect(res.body.data.section.id).toBe(sectionAId);
-    expect(res.body.data.section.class.name).toContain('Grade 10');
+    expect(res.body.data.section.class.name).toContain('Class 10');
     expect(res.body.data.transferHistory.length).toBeGreaterThanOrEqual(1);
     expect(res.body.data.attendanceSummary).toBeDefined();
     expect(res.body.data.attendanceSummary.present).toBe(0);
@@ -328,14 +319,6 @@ describe('Phase 3 — Student Admission & Complete Student Management Suite', ()
     expect(classReport.status).toBe(200);
     expect(classReport.body.data.classes.length).toBeGreaterThanOrEqual(1);
     expect(classReport.body.data.summary.totalCapacity).toBeGreaterThan(0);
-
-    // Department-wise Report
-    const deptReport = await request(app)
-      .get('/api/reports/departments')
-      .set('Authorization', `Bearer ${officeAdminToken}`);
-
-    expect(deptReport.status).toBe(200);
-    expect(deptReport.body.data.length).toBeGreaterThanOrEqual(1);
 
     // Transfer Audit Report
     const transferReport = await request(app)

@@ -17,13 +17,14 @@ export const runDataIntegrityCheck = async (): Promise<IntegrityReport> => {
   let totalChecks = 0;
   let passedChecks = 0;
 
-  // 1. Check for Students with missing User link
+  // 1. Check for Students without valid User link
   totalChecks++;
-  const orphanStudents: any[] = await prisma.$queryRaw`
-    SELECT s.id FROM Student s
-    LEFT JOIN User u ON s.userId = u.id
-    WHERE u.id IS NULL
-  `;
+  const [allStudents, allUsers] = await Promise.all([
+    prisma.student.findMany({ select: { id: true, userId: true } }),
+    prisma.user.findMany({ select: { id: true } }),
+  ]);
+  const userIds = new Set(allUsers.map((u) => u.id));
+  const orphanStudents = allStudents.filter((s) => !userIds.has(s.userId));
   if (orphanStudents.length > 0) {
     issues.push({
       category: 'STUDENTS',
@@ -37,12 +38,12 @@ export const runDataIntegrityCheck = async (): Promise<IntegrityReport> => {
 
   // 2. Check for Inconsistent User Roles (UserRoles without valid User or Role)
   totalChecks++;
-  const orphanUserRoles: any[] = await prisma.$queryRaw`
-    SELECT ur.id FROM UserRole ur
-    LEFT JOIN User u ON ur.userId = u.id
-    LEFT JOIN Role r ON ur.roleId = r.id
-    WHERE u.id IS NULL OR r.id IS NULL
-  `;
+  const [allUserRoles, allRoles] = await Promise.all([
+    prisma.userRole.findMany({ select: { id: true, userId: true, roleId: true } }),
+    prisma.role.findMany({ select: { id: true } }),
+  ]);
+  const roleIds = new Set(allRoles.map((r) => r.id));
+  const orphanUserRoles = allUserRoles.filter((ur) => !userIds.has(ur.userId) || !roleIds.has(ur.roleId));
   if (orphanUserRoles.length > 0) {
     issues.push({
       category: 'AUTH_RBAC',
@@ -56,11 +57,14 @@ export const runDataIntegrityCheck = async (): Promise<IntegrityReport> => {
 
   // 3. Check for Payments with unlinked Student Fee Assignment
   totalChecks++;
-  const orphanPayments: any[] = await prisma.$queryRaw`
-    SELECT p.id FROM Payment p
-    LEFT JOIN StudentFeeAssignment a ON p.feeAssignmentId = a.id
-    WHERE p.feeAssignmentId IS NOT NULL AND a.id IS NULL
-  `;
+  const [allPayments, allAssignments] = await Promise.all([
+    prisma.payment.findMany({ select: { id: true, feeAssignmentId: true } }),
+    prisma.studentFeeAssignment.findMany({ select: { id: true } }),
+  ]);
+  const assignmentIds = new Set(allAssignments.map((a) => a.id));
+  const orphanPayments = allPayments.filter(
+    (p) => p.feeAssignmentId && !assignmentIds.has(p.feeAssignmentId)
+  );
   if (orphanPayments.length > 0) {
     issues.push({
       category: 'FINANCE',
@@ -74,11 +78,9 @@ export const runDataIntegrityCheck = async (): Promise<IntegrityReport> => {
 
   // 4. Check for Student Attendance records without valid Student
   totalChecks++;
-  const orphanAttendance: any[] = await prisma.$queryRaw`
-    SELECT a.id FROM StudentAttendance a
-    LEFT JOIN Student s ON a.studentId = s.id
-    WHERE s.id IS NULL
-  `;
+  const studentIds = new Set(allStudents.map((s) => s.id));
+  const allAttendance = await prisma.studentAttendance.findMany({ select: { id: true, studentId: true } });
+  const orphanAttendance = allAttendance.filter((a) => !studentIds.has(a.studentId));
   if (orphanAttendance.length > 0) {
     issues.push({
       category: 'ATTENDANCE',
@@ -92,11 +94,12 @@ export const runDataIntegrityCheck = async (): Promise<IntegrityReport> => {
 
   // 5. Check for Student Marks without valid Examination Subject
   totalChecks++;
-  const orphanMarks: any[] = await prisma.$queryRaw`
-    SELECT m.id FROM StudentMarks m
-    LEFT JOIN ExaminationSubject es ON m.examinationSubjectId = es.id
-    WHERE es.id IS NULL
-  `;
+  const [allMarks, allExamSubjects] = await Promise.all([
+    prisma.studentMarks.findMany({ select: { id: true, examinationSubjectId: true } }),
+    prisma.examinationSubject.findMany({ select: { id: true } }),
+  ]);
+  const examSubjectIds = new Set(allExamSubjects.map((es) => es.id));
+  const orphanMarks = allMarks.filter((m) => !examSubjectIds.has(m.examinationSubjectId));
   if (orphanMarks.length > 0) {
     issues.push({
       category: 'EXAMINATIONS',

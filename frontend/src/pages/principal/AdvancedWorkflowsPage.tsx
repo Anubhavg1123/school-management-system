@@ -393,8 +393,8 @@ export const AdvancedWorkflowsPage: React.FC = () => {
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                 >
                   <option value="SUPER_ADMIN">SUPER_ADMIN (Principal)</option>
-                  <option value="OFFICE_ADMIN">OFFICE_ADMIN (Registrar)</option>
-                  <option value="HOD">HOD (Department Head)</option>
+                  <option value="OFFICE_ADMIN">OFFICE_ADMIN (Administrative Office)</option>
+                  <option value="FACULTY">FACULTY (Class Coordinator / Teacher)</option>
                 </select>
               </div>
 

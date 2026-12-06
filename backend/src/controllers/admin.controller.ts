@@ -1,22 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
-import { GoLiveCheckService } from '../services/go-live-check.service';
 import { ReconciliationService } from '../services/reconciliation.service';
 import { sendSuccess } from '../utils/response';
 
 export class AdminController {
-  /**
-   * GET /api/admin/go-live-check
-   * Returns full go-live readiness status (PASS/WARNING/FAIL per subsystem)
-   */
-  static async getGoLiveCheck(req: Request, res: Response, next: NextFunction) {
-    try {
-      const result = await GoLiveCheckService.runChecks();
-      return sendSuccess(res, result, 200);
-    } catch (err) {
-      next(err);
-    }
-  }
-
   /**
    * GET /api/admin/config-check
    * Returns non-secret configuration summary

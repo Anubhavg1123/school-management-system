@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { academicApi } from '../../api/academic';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
@@ -14,6 +15,8 @@ import {
   UserCheck,
   ShieldCheck,
   Calendar,
+  Edit,
+  Power,
 } from 'lucide-react';
 
 const SCHOOL_CLASS_OPTIONS = [
@@ -30,6 +33,7 @@ const SCHOOL_CLASS_OPTIONS = [
 ];
 
 export const DepartmentManagement: React.FC = () => {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'CLASSES_SECTIONS' | 'ACADEMIC_YEARS' | 'COORDINATORS'>('CLASSES_SECTIONS');
 
   const [isLoading, setIsLoading] = useState(true);
@@ -40,15 +44,18 @@ export const DepartmentManagement: React.FC = () => {
   const [classesList, setClassesList] = useState<any[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(false);
   const [isClassModalOpen, setIsClassModalOpen] = useState(false);
+  const [editingClass, setEditingClass] = useState<any>(null);
   const [classForm, setClassForm] = useState({
     name: 'Class 1',
     code: 'CLS-1',
     order: 1,
+    capacity: 40,
     educationLevel: 'PRIMARY',
     academicYearId: '',
   });
 
   const [isSectionModalOpen, setIsSectionModalOpen] = useState(false);
+  const [editingSection, setEditingSection] = useState<any>(null);
   const [sectionForm, setSectionForm] = useState({
     classId: '',
     name: 'Section A',
@@ -157,70 +164,127 @@ export const DepartmentManagement: React.FC = () => {
     }
   };
 
-  // Handle Create Class
+  // Handle Create or Edit Class
   const handleCreateClass = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!classForm.name || !classForm.code || !classForm.academicYearId) {
+    if (!classForm.name || (!editingClass && (!classForm.code || !classForm.academicYearId))) {
       setError('Please fill in all mandatory class parameters.');
       return;
     }
 
     try {
-      const res = await academicApi.createClass({
-        name: classForm.name,
-        code: classForm.code,
-        order: Number(classForm.order),
-        educationLevel: classForm.educationLevel,
-        academicYearId: classForm.academicYearId,
-      });
-
-      if (res.success) {
-        setSuccessMsg(`Class "${classForm.name}" created successfully.`);
-        setIsClassModalOpen(false);
-        setClassForm({
-          name: 'Class 1',
-          code: 'CLS-1',
-          order: 1,
-          educationLevel: 'PRIMARY',
-          academicYearId: '',
+      if (editingClass) {
+        const res = await academicApi.updateClass(editingClass.id, {
+          name: classForm.name,
+          capacity: classForm.capacity ? Number(classForm.capacity) : undefined,
+          educationLevel: classForm.educationLevel,
         });
-        fetchClasses();
+        if (res.success) {
+          setSuccessMsg(`Class "${classForm.name}" updated successfully.`);
+          setIsClassModalOpen(false);
+          setEditingClass(null);
+          fetchClasses();
+        }
+      } else {
+        const res = await academicApi.createClass({
+          name: classForm.name,
+          code: classForm.code,
+          order: Number(classForm.order),
+          capacity: classForm.capacity ? Number(classForm.capacity) : undefined,
+          educationLevel: classForm.educationLevel,
+          academicYearId: classForm.academicYearId,
+        });
+
+        if (res.success) {
+          setSuccessMsg(`Class "${classForm.name}" created successfully.`);
+          setIsClassModalOpen(false);
+          setClassForm({
+            name: 'Class 1',
+            code: 'CLS-1',
+            order: 1,
+            capacity: 40,
+            educationLevel: 'PRIMARY',
+            academicYearId: '',
+          });
+          fetchClasses();
+        }
       }
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to create school class.');
+      setError(err.response?.data?.error?.message || 'Failed to save school class.');
     }
   };
 
-  // Handle Create Section
+  const handleToggleClassStatus = async (c: any) => {
+    try {
+      const nextActive = c.isActive === false;
+      const res = await academicApi.setClassStatus(c.id, nextActive);
+      if (res.success) {
+        setSuccessMsg(`Class "${c.name}" ${nextActive ? 'activated' : 'deactivated'}.`);
+        fetchClasses();
+      }
+    } catch (err: any) {
+      setError(err.response?.data?.error?.message || 'Failed to update class status.');
+    }
+  };
+
+  // Handle Create or Edit Section
   const handleCreateSection = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sectionForm.classId || !sectionForm.name) {
+    if ((!editingSection && !sectionForm.classId) || !sectionForm.name) {
       setError('Please select a class and specify a section name (e.g. Section A).');
       return;
     }
 
     try {
-      const res = await academicApi.createSection({
-        classId: sectionForm.classId,
-        name: sectionForm.name,
-        capacity: Number(sectionForm.capacity) || 40,
-        coordinatorFacultyId: sectionForm.coordinatorFacultyId || undefined,
-      });
-
-      if (res.success) {
-        setSuccessMsg(`Section "${sectionForm.name}" created successfully.`);
-        setIsSectionModalOpen(false);
-        setSectionForm({
-          classId: '',
-          name: 'Section A',
-          capacity: 40,
-          coordinatorFacultyId: '',
+      if (editingSection) {
+        const res = await academicApi.updateSection(editingSection.id, {
+          name: sectionForm.name,
+          capacity: Number(sectionForm.capacity) || 40,
         });
+        if (res.success) {
+          setSuccessMsg(`Section "${sectionForm.name}" updated successfully.`);
+          setIsSectionModalOpen(false);
+          setEditingSection(null);
+          fetchClasses();
+          fetchSectionsAndFaculty();
+        }
+      } else {
+        const res = await academicApi.createSection({
+          classId: sectionForm.classId,
+          name: sectionForm.name,
+          capacity: Number(sectionForm.capacity) || 40,
+          coordinatorFacultyId: sectionForm.coordinatorFacultyId || undefined,
+        });
+
+        if (res.success) {
+          setSuccessMsg(`Section "${sectionForm.name}" created successfully.`);
+          setIsSectionModalOpen(false);
+          setSectionForm({
+            classId: '',
+            name: 'Section A',
+            capacity: 40,
+            coordinatorFacultyId: '',
+          });
+          fetchClasses();
+          fetchSectionsAndFaculty();
+        }
+      }
+    } catch (err: any) {
+      setError(err.response?.data?.error?.message || 'Failed to save section.');
+    }
+  };
+
+  const handleToggleSectionStatus = async (sec: any) => {
+    try {
+      const nextActive = sec.isActive === false;
+      const res = await academicApi.setSectionStatus(sec.id, nextActive);
+      if (res.success) {
+        setSuccessMsg(`Section "${sec.name}" ${nextActive ? 'activated' : 'deactivated'}.`);
         fetchClasses();
         fetchSectionsAndFaculty();
       }
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to create section.');
+      setError(err.response?.data?.error?.message || 'Failed to update section status.');
     }
   };
 
@@ -322,8 +386,9 @@ export const DepartmentManagement: React.FC = () => {
                 className="bg-white/10 text-white border-white/20 hover:bg-white/20"
                 onClick={() => {
                   setError(null);
+                  setEditingSection(null);
                   if (classesList.length > 0) {
-                    setSectionForm({ ...sectionForm, classId: classesList[0].id });
+                    setSectionForm({ classId: classesList[0].id, name: 'Section A', capacity: 40, coordinatorFacultyId: '' });
                   }
                   setIsSectionModalOpen(true);
                 }}
@@ -337,10 +402,16 @@ export const DepartmentManagement: React.FC = () => {
                 className="bg-indigo-600 hover:bg-indigo-500 text-white"
                 onClick={() => {
                   setError(null);
+                  setEditingClass(null);
                   const activeYr = academicYearsList.find((y) => y.isCurrent) || academicYearsList[0];
-                  if (activeYr) {
-                    setClassForm((prev) => ({ ...prev, academicYearId: activeYr.id }));
-                  }
+                  setClassForm({
+                    name: 'Class 1',
+                    code: 'CLS-1',
+                    order: 1,
+                    capacity: 40,
+                    educationLevel: 'PRIMARY',
+                    academicYearId: activeYr?.id || '',
+                  });
                   setIsClassModalOpen(true);
                 }}
                 leftIcon={<Plus className="w-4 h-4" />}
@@ -456,38 +527,93 @@ export const DepartmentManagement: React.FC = () => {
           ) : (
             <div className="space-y-4">
               {classesList.map((c: any) => (
-                <div key={c.id} className="p-4 border border-slate-200 rounded-xl bg-white space-y-3 hover:border-indigo-200 transition shadow-xs">
-                  <div className="flex items-center justify-between">
+                <div key={c.id} className={`p-4 border rounded-xl bg-white space-y-3 transition shadow-xs ${c.isActive === false ? 'border-slate-200 opacity-75' : 'border-slate-200 hover:border-indigo-200'}`}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <span className="w-8 h-8 rounded-full bg-indigo-50 text-indigo-700 font-bold flex items-center justify-center text-sm border border-indigo-200">
                         {c.order || '—'}
                       </span>
                       <div>
-                        <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                        <h3 className="font-bold text-slate-900 text-sm flex flex-wrap items-center gap-2">
                           {c.name}
                           <Badge variant="secondary">{c.code}</Badge>
                           <span className="text-[10px] uppercase font-semibold px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded">
                             {c.educationLevel || 'PRIMARY'}
                           </span>
+                          <Badge variant={c.isActive === false ? 'danger' : 'success'}>
+                            {c.isActive === false ? 'INACTIVE' : 'ACTIVE'}
+                          </Badge>
                         </h3>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          Academic Year: <span className="font-medium text-slate-700">{c.academicYear?.name}</span>
+                        <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap gap-3">
+                          <span>Academic Year: <strong className="text-slate-700">{c.academicYear?.name}</strong></span>
+                          <span>Student Strength: <strong className="text-indigo-700">{c.activeStudentCount ?? 0}</strong>{c.capacity ? ` / ${c.capacity}` : ''}</span>
+                          <span>Assigned Teachers: <strong className="text-slate-700">{c.facultySubjectAssignments?.length || 0}</strong></span>
                         </div>
                       </div>
                     </div>
 
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setSectionForm({ ...sectionForm, classId: c.id });
-                        setIsSectionModalOpen(true);
-                      }}
-                      leftIcon={<Plus className="w-3.5 h-3.5" />}
-                    >
-                      Add Section
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => navigate(`/academic/timetable`)}
+                        leftIcon={<Calendar className="w-3.5 h-3.5" />}
+                      >
+                        Timetable
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setEditingClass(c);
+                          setClassForm({
+                            name: c.name,
+                            code: c.code,
+                            order: c.order || 1,
+                            capacity: c.capacity || 40,
+                            educationLevel: c.educationLevel || 'PRIMARY',
+                            academicYearId: c.academicYearId || '',
+                          });
+                          setIsClassModalOpen(true);
+                        }}
+                        leftIcon={<Edit className="w-3.5 h-3.5" />}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleToggleClassStatus(c)}
+                        leftIcon={<Power className="w-3.5 h-3.5" />}
+                      >
+                        {c.isActive === false ? 'Activate' : 'Deactivate'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEditingSection(null);
+                          setSectionForm({ classId: c.id, name: 'Section A', capacity: 40, coordinatorFacultyId: '' });
+                          setIsSectionModalOpen(true);
+                        }}
+                        leftIcon={<Plus className="w-3.5 h-3.5" />}
+                      >
+                        Add Section
+                      </Button>
+                    </div>
                   </div>
+
+                  {/* Assigned Teachers Preview */}
+                  {c.facultySubjectAssignments && c.facultySubjectAssignments.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {c.facultySubjectAssignments.map((fa: any) => (
+                        <span key={fa.id} className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-100">
+                          {fa.subject?.name}: {fa.faculty?.user ? `${fa.faculty.user.firstName} ${fa.faculty.user.lastName}` : 'Teacher'}
+                          {fa.section?.name ? ` (${fa.section.name})` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Sections List */}
                   <div className="pt-2 border-t border-slate-100">
@@ -499,11 +625,14 @@ export const DepartmentManagement: React.FC = () => {
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                         {c.sections.map((sec: any) => (
-                          <div key={sec.id} className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-1.5">
+                          <div key={sec.id} className={`p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-1.5 ${sec.isActive === false ? 'opacity-65' : ''}`}>
                             <div className="flex items-center justify-between font-semibold text-slate-800">
-                              <span>{sec.name}</span>
+                              <span className="flex items-center gap-1.5">
+                                {sec.name}
+                                {sec.isActive === false && <Badge variant="danger" className="text-[9px]">INACTIVE</Badge>}
+                              </span>
                               <Badge variant="secondary" className="text-[10px]">
-                                Cap: {sec.capacity || 40}
+                                Strength: {sec._count?.students ?? 0} / {sec.capacity || 40}
                               </Badge>
                             </div>
 
@@ -516,7 +645,32 @@ export const DepartmentManagement: React.FC = () => {
                               </span>
                             </div>
 
-                            <div className="flex justify-end pt-1">
+                            <div className="flex flex-wrap justify-end gap-1 pt-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-[11px] h-6 px-2 text-slate-600"
+                                onClick={() => {
+                                  setEditingSection(sec);
+                                  setSectionForm({
+                                    classId: c.id,
+                                    name: sec.name,
+                                    capacity: sec.capacity || 40,
+                                    coordinatorFacultyId: sec.coordinatorFacultyId || '',
+                                  });
+                                  setIsSectionModalOpen(true);
+                                }}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-[11px] h-6 px-2 text-slate-600"
+                                onClick={() => handleToggleSectionStatus(sec)}
+                              >
+                                {sec.isActive === false ? 'Activate' : 'Deactivate'}
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -680,11 +834,11 @@ export const DepartmentManagement: React.FC = () => {
         </Card>
       )}
 
-      {/* Modal 1: Create Class (Class 1 to Class 10) */}
+      {/* Modal 1: Create / Edit Class (Class 1 to Class 10) */}
       <Modal
         isOpen={isClassModalOpen}
-        onClose={() => setIsClassModalOpen(false)}
-        title="Create School Class (Classes 1 – 10)"
+        onClose={() => { setIsClassModalOpen(false); setEditingClass(null); }}
+        title={editingClass ? `Edit School Class: ${editingClass.name}` : 'Create School Class (Classes 1 – 10)'}
       >
         <form onSubmit={handleCreateClass} className="space-y-4">
           <div>
@@ -702,13 +856,22 @@ export const DepartmentManagement: React.FC = () => {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <Input
               label="Class Code *"
               value={classForm.code}
               onChange={(e) => setClassForm({ ...classForm, code: e.target.value })}
               placeholder="e.g. CLS-1"
+              disabled={Boolean(editingClass)}
               required
+            />
+            <Input
+              label="Capacity (Optional)"
+              type="number"
+              value={classForm.capacity}
+              onChange={(e) => setClassForm({ ...classForm, capacity: Number(e.target.value) })}
+              min={1}
+              max={500}
             />
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Education Level *</label>
@@ -724,57 +887,61 @@ export const DepartmentManagement: React.FC = () => {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Academic Year *</label>
-            <select
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-              value={classForm.academicYearId}
-              onChange={(e) => setClassForm({ ...classForm, academicYearId: e.target.value })}
-              required
-            >
-              <option value="">-- Select Academic Year --</option>
-              {academicYearsList.map((y) => (
-                <option key={y.id} value={y.id}>
-                  {y.name} {y.isCurrent ? '(Current)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!editingClass && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Academic Year *</label>
+              <select
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                value={classForm.academicYearId}
+                onChange={(e) => setClassForm({ ...classForm, academicYearId: e.target.value })}
+                required
+              >
+                <option value="">-- Select Academic Year --</option>
+                {academicYearsList.map((y) => (
+                  <option key={y.id} value={y.id}>
+                    {y.name} {y.isCurrent ? '(Current)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <Button variant="ghost" size="sm" type="button" onClick={() => setIsClassModalOpen(false)}>
+            <Button variant="ghost" size="sm" type="button" onClick={() => { setIsClassModalOpen(false); setEditingClass(null); }}>
               Cancel
             </Button>
             <Button variant="primary" size="sm" type="submit">
-              Save Class
+              {editingClass ? 'Update Class' : 'Save Class'}
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* Modal 2: Create Section */}
+      {/* Modal 2: Create / Edit Section */}
       <Modal
         isOpen={isSectionModalOpen}
-        onClose={() => setIsSectionModalOpen(false)}
-        title="Create Manual Section"
+        onClose={() => { setIsSectionModalOpen(false); setEditingSection(null); }}
+        title={editingSection ? `Edit Section: ${editingSection.name}` : 'Create Manual Section'}
       >
         <form onSubmit={handleCreateSection} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Target School Class *</label>
-            <select
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-              value={sectionForm.classId}
-              onChange={(e) => setSectionForm({ ...sectionForm, classId: e.target.value })}
-              required
-            >
-              <option value="">-- Select Class --</option>
-              {classesList.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.academicYear?.name})
-                </option>
-              ))}
-            </select>
-          </div>
+          {!editingSection && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Target School Class *</label>
+              <select
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                value={sectionForm.classId}
+                onChange={(e) => setSectionForm({ ...sectionForm, classId: e.target.value })}
+                required
+              >
+                <option value="">-- Select Class --</option>
+                {classesList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.academicYear?.name})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <Input

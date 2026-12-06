@@ -49,8 +49,7 @@ export class PermissionService {
   static async assignUserRole(
     operatorUserId: string,
     targetUserId: string,
-    roleName: string,
-    departmentId?: string
+    roleName: string
   ) {
     const targetUser = await prisma.user.findUnique({ where: { id: targetUserId } });
     if (!targetUser) throw new AppError('Target user not found.', 404);
@@ -67,18 +66,21 @@ export class PermissionService {
             roleId: role.id,
           },
         },
-        update: { departmentId: departmentId || null },
+        update: { isPrimary: true },
         create: {
           userId: targetUserId,
           roleId: role.id,
-          departmentId: departmentId || null,
+          isPrimary: true,
         },
       });
 
-      // Update primary activeRole
+      // Update primary activeRole and activate if pending role assignment
       return tx.user.update({
         where: { id: targetUserId },
-        data: { activeRole: roleName },
+        data: {
+          activeRole: roleName,
+          status: targetUser.status === 'APPROVED_PENDING_ROLE' ? 'ACTIVE' : targetUser.status,
+        },
       });
     });
 
@@ -88,7 +90,7 @@ export class PermissionService {
         action: 'USER_ROLE_ASSIGNED',
         entityType: 'User',
         entityId: targetUserId,
-        afterState: JSON.stringify({ roleName, departmentId }),
+        afterState: JSON.stringify({ roleName }),
       },
     });
 

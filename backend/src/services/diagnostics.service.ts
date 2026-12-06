@@ -23,7 +23,7 @@ export class DiagnosticsService {
     // 1. Database Connectivity & Response Time
     const startDb = Date.now();
     try {
-      await prisma.$queryRaw`SELECT 1`;
+      await prisma.$runCommandRaw({ ping: 1 });
       const dbLatencyMs = Date.now() - startDb;
       checks.push({
         subsystem: 'Database Engine',
@@ -53,7 +53,7 @@ export class DiagnosticsService {
     // 3. Backup Freshness Check
     const backupDir = path.resolve(__dirname, '../../backups');
     if (fs.existsSync(backupDir)) {
-      const files = fs.readdirSync(backupDir).filter((f) => f.endsWith('.db') || f.endsWith('.sql'));
+      const files = fs.readdirSync(backupDir).filter((f) => f.endsWith('.json') || f.endsWith('.bson') || f.endsWith('.gz'));
       if (files.length > 0) {
         checks.push({
           subsystem: 'Backup Storage & Recency',
@@ -175,7 +175,7 @@ export class DiagnosticsService {
     idempotencyKey?: string;
   }) {
     if (data.idempotencyKey) {
-      const existing = await prisma.webhookLog.findUnique({
+      const existing = await prisma.webhookLog.findFirst({
         where: { idempotencyKey: data.idempotencyKey },
       });
       if (existing) {

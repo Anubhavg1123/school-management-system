@@ -52,7 +52,7 @@ visitorSecurityRouter.post(
 
 visitorSecurityRouter.get(
   '/passes/:passTokenOrNumber',
-  requireRoles([UserRoleEnum.NON_FACULTY, UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.HOD, UserRoleEnum.FACULTY]),
+  requireRoles([UserRoleEnum.NON_FACULTY, UserRoleEnum.SUPER_ADMIN, UserRoleEnum.OFFICE_ADMIN, UserRoleEnum.FACULTY]),
   (req, res, next) => VisitorSecurityController.getVisitorPass(req, res).catch(next)
 );
 

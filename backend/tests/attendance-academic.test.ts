@@ -31,10 +31,12 @@ describe('Attendance & Academic Structure API', () => {
       .post('/api/academic/years')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        name: `Year-${Date.now().toString().slice(-4)}`,
+        name: `Year-${Date.now()}`,
         startDate: '2026-06-01T00:00:00.000Z',
         endDate: '2027-05-31T00:00:00.000Z',
-        isCurrent: true,
+        enrollmentPrefix: `A${Date.now().toString().slice(-3)}`,
+        enrollmentSeqLength: 4,
+        isCurrent: false,
       });
 
     expect(yearRes.status).toBe(201);
@@ -44,8 +46,9 @@ describe('Attendance & Academic Structure API', () => {
       .post('/api/academic/classes')
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
-        name: 'Grade 10 - Secondary',
-        code: `G10-${Date.now().toString().slice(-4)}`,
+        name: 'Class 10',
+        code: `CLS-10-${Date.now().toString().slice(-4)}`,
+        order: 10,
         academicYearId,
       });
 
@@ -76,6 +79,8 @@ describe('Attendance & Academic Structure API', () => {
         email: `alice_${Date.now()}@student.school.edu`,
         whatsAppNumber: '+1-555-0199',
         admissionNumber: admNum,
+        academicYearId,
+        classId,
         sectionId,
         guardian: {
           fullName: 'Robert Smith',

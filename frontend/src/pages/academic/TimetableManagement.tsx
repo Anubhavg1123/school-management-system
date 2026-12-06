@@ -22,50 +22,61 @@ import {
   AcademicYear,
   ClassItem,
   SectionItem,
-  Department,
   Subject,
   Room,
   TimeSlot,
   TimetableEntry,
   ExtraClassRequest,
   DayOfWeekEnum,
+  SchoolTimingsConfig,
+  TimetableAuditLogEntry,
 } from '../../types';
 
 export const TimetableManagement: React.FC = () => {
   const { user } = useAuth();
   const isSuperAdmin = user?.roles.includes('SUPER_ADMIN');
   const isOfficeAdmin = user?.roles.includes('OFFICE_ADMIN');
-  const isHod = user?.roles.includes('HOD');
-  const canManage = isSuperAdmin || isOfficeAdmin || isHod;
+  const canManage = isSuperAdmin || isOfficeAdmin;
 
   // View state
-  const [viewMode, setViewMode] = useState<'SECTION' | 'FACULTY' | 'ROOM' | 'EXTRA_CLASSES' | 'ROOMS_LIST'>('SECTION');
+  const [viewMode, setViewMode] = useState<'SECTION' | 'FACULTY' | 'ROOM' | 'EXTRA_CLASSES' | 'AUDIT_LOGS'>('SECTION');
+  const [scheduleRange, setScheduleRange] = useState<'WEEKLY' | 'DAILY'>('WEEKLY');
+  const [selectedSingleDay, setSelectedSingleDay] = useState<string>(DayOfWeekEnum.MONDAY);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Metadata
+  // School Timings & Metadata
+  const [schoolTimings, setSchoolTimings] = useState<SchoolTimingsConfig>({
+    schoolStartTime: '08:00',
+    schoolEndTime: '14:00',
+    workingDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
+  });
+  const [isTimingsModalOpen, setIsTimingsModalOpen] = useState(false);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
   const [selectedYearId, setSelectedYearId] = useState<string>('');
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [sections, setSections] = useState<SectionItem[]>([]);
   const [selectedSectionId, setSelectedSectionId] = useState<string>('');
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [selectedDeptId, setSelectedDeptId] = useState<string>('');
   const [facultyList, setFacultyList] = useState<any[]>([]);
   const [selectedFacultyId, setSelectedFacultyId] = useState<string>('');
   const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoomId, setSelectedRoomId] = useState<string>('');
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [enrolledStudents, setEnrolledStudents] = useState<any[]>([]);
+  const [assignedTeachers, setAssignedTeachers] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<TimetableAuditLogEntry[]>([]);
 
   // Flexible Custom Time Slot Modal
   const [isSlotModalOpen, setIsSlotModalOpen] = useState(false);
+  const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
   const [slotDay, setSlotDay] = useState<string>('ALL');
-  const [slotName, setSlotName] = useState('Period 1');
-  const [slotStartTime, setSlotStartTime] = useState('08:30');
-  const [slotEndTime, setSlotEndTime] = useState('09:30');
+  const [slotName, setSlotName] = useState('Session 1');
+  const [slotStartTime, setSlotStartTime] = useState('08:00');
+  const [slotEndTime, setSlotEndTime] = useState('09:00');
+  const [slotType, setSlotType] = useState<'TEACHING' | 'BREAK' | 'ASSEMBLY' | 'ACTIVITY'>('TEACHING');
   const [slotIsBreak, setSlotIsBreak] = useState(false);
 
   // Timetable Entries & Extra Classes
@@ -103,15 +114,20 @@ export const TimetableManagement: React.FC = () => {
   const [substituteDate, setSubstituteDate] = useState(new Date().toISOString().split('T')[0]);
   const [substituteReason, setSubstituteReason] = useState('');
 
-  // Days list
-  const DAYS = [
+  // Active Working Days configured for the School
+  const ALL_WEEK_DAYS = [
     DayOfWeekEnum.MONDAY,
     DayOfWeekEnum.TUESDAY,
     DayOfWeekEnum.WEDNESDAY,
     DayOfWeekEnum.THURSDAY,
     DayOfWeekEnum.FRIDAY,
     DayOfWeekEnum.SATURDAY,
+    DayOfWeekEnum.SUNDAY,
   ];
+  const DAYS = schoolTimings.workingDays && schoolTimings.workingDays.length > 0
+    ? (schoolTimings.workingDays as DayOfWeekEnum[])
+    : ALL_WEEK_DAYS.slice(0, 6);
+  const displayedDays = scheduleRange === 'DAILY' ? [selectedSingleDay as DayOfWeekEnum] : DAYS;
 
   // Fetch initial master data
   useEffect(() => {
@@ -149,13 +165,17 @@ export const TimetableManagement: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [yearsRes, deptsRes, classesRes, roomsRes, facAssignmentsRes] = await Promise.all([
+      const [timingsRes, yearsRes, classesRes, roomsRes, facRes] = await Promise.all([
+        academicApi.getSchoolTimings(),
         academicApi.getYears(),
-        academicApi.getDepartments(),
         academicApi.getClasses(),
         academicApi.getRooms(),
-        academicApi.getFacultyAssignments(),
+        academicApi.getFaculty(),
       ]);
+
+      if (timingsRes.success && timingsRes.data) {
+        setSchoolTimings(timingsRes.data);
+      }
 
       if (yearsRes.success && yearsRes.data) {
         setAcademicYears(yearsRes.data);
@@ -163,7 +183,6 @@ export const TimetableManagement: React.FC = () => {
         if (curr) setSelectedYearId(curr.id);
       }
 
-      if (deptsRes.success && deptsRes.data) setDepartments(deptsRes.data);
       if (classesRes.success && classesRes.data) {
         setClasses(classesRes.data);
         if (classesRes.data.length > 0) setSelectedClassId(classesRes.data[0].id);
@@ -173,22 +192,15 @@ export const TimetableManagement: React.FC = () => {
         if (roomsRes.data.length > 0) setSelectedRoomId(roomsRes.data[0].id);
       }
 
-      // Extract unique faculty from assignments or departments
-      const facMap = new Map();
-      if (facAssignmentsRes.success && facAssignmentsRes.data) {
-        facAssignmentsRes.data.forEach((fa: any) => {
-          if (fa.faculty) {
-            facMap.set(fa.faculty.id, {
-              id: fa.faculty.id,
-              name: `${fa.faculty.user?.firstName || ''} ${fa.faculty.user?.lastName || ''}`,
-              dept: fa.faculty.department?.name,
-            });
-          }
-        });
-      }
-      setFacultyList(Array.from(facMap.values()));
-      if (facMap.size > 0 && !selectedFacultyId) {
-        setSelectedFacultyId(Array.from(facMap.keys())[0]);
+      if (facRes.success && facRes.data) {
+        const list = facRes.data.map((f: any) => ({
+          id: f.id,
+          name: `${f.user?.firstName || ''} ${f.user?.lastName || ''}`.trim() || f.employeeCode || f.id,
+        }));
+        setFacultyList(list);
+        if (list.length > 0 && !selectedFacultyId) {
+          setSelectedFacultyId(list[0].id);
+        }
       }
     } catch (err: any) {
       setError(err.response?.data?.error?.message || 'Failed to load master academic settings.');
@@ -213,25 +225,51 @@ export const TimetableManagement: React.FC = () => {
     if (!selectedYearId) return;
     try {
       const params: any = { academicYearId: selectedYearId };
-      if (viewMode === 'SECTION' && selectedSectionId) {
-        params.sectionId = selectedSectionId;
+      if (viewMode === 'SECTION') {
+        if (selectedClassId) params.classId = selectedClassId;
+        if (selectedSectionId) params.sectionId = selectedSectionId;
       } else if (viewMode === 'FACULTY' && selectedFacultyId) {
         params.facultyId = selectedFacultyId;
       } else if (viewMode === 'ROOM' && selectedRoomId) {
         params.roomId = selectedRoomId;
       }
 
-      const res = await academicApi.getTimetable(params);
-      if (res.success && res.data) {
-        setTimetableEntries(res.data);
+      const [viewRes, extraRes] = await Promise.all([
+        academicApi.getTimetableView(params),
+        academicApi.getExtraClasses({ academicYearId: selectedYearId }),
+      ]);
+
+      if (viewRes.success && viewRes.data) {
+        if (viewRes.data.schoolTimings) setSchoolTimings(viewRes.data.schoolTimings);
+        setTimetableEntries(viewRes.data.entries || []);
+        setEnrolledStudents(viewRes.data.enrolledStudents || []);
+        setAssignedTeachers(viewRes.data.assignedTeachers || []);
       }
 
-      const extraRes = await academicApi.getExtraClasses({ academicYearId: selectedYearId });
       if (extraRes.success && extraRes.data) {
         setExtraClasses(extraRes.data);
       }
+
+      if (canManage && viewMode === 'AUDIT_LOGS') {
+        const logsRes = await academicApi.getTimetableAuditLogs({ academicYearId: selectedYearId, sectionId: selectedSectionId || undefined });
+        if (logsRes.success && logsRes.data) setAuditLogs(logsRes.data);
+      }
     } catch (err: any) {
       console.error('Error fetching timetable', err);
+    }
+  };
+
+  const handleSaveSchoolTimings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await academicApi.updateSchoolTimings(schoolTimings);
+      if (res.success && res.data) {
+        setSchoolTimings(res.data);
+        setSuccessMsg(`School timings saved: ${res.data.schoolStartTime} – ${res.data.schoolEndTime}`);
+        setIsTimingsModalOpen(false);
+      }
+    } catch (err: any) {
+      setError(err.response?.data?.error?.message || 'Failed to update school timings.');
     }
   };
 
@@ -248,25 +286,37 @@ export const TimetableManagement: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
-      const daysToCreate = slotDay === 'ALL' ? DAYS : [slotDay as DayOfWeekEnum];
-      for (const d of daysToCreate) {
-        const daySlots = timeSlots.filter((s) => s.dayOfWeek === d);
-        const nextPeriod = daySlots.length > 0 ? Math.max(...daySlots.map((s) => s.periodNumber)) + 1 : 1;
-        await academicApi.createTimeSlot({
-          academicYearId: selectedYearId,
-          dayOfWeek: d,
-          periodNumber: nextPeriod,
+      if (editingSlotId) {
+        await academicApi.updateTimeSlot(editingSlotId, {
           name: slotName,
           startTime: slotStartTime,
           endTime: slotEndTime,
-          isBreak: slotIsBreak,
+          slotType,
+          isBreak: slotIsBreak || slotType === 'BREAK',
         });
+        setSuccessMsg(`Time slot '${slotName}' updated successfully.`);
+      } else {
+        const daysToCreate = slotDay === 'ALL' ? DAYS : [slotDay as DayOfWeekEnum];
+        for (const d of daysToCreate) {
+          const daySlots = timeSlots.filter((s) => s.dayOfWeek === d);
+          await academicApi.createTimeSlot({
+            academicYearId: selectedYearId,
+            dayOfWeek: d,
+            sortOrder: daySlots.length + 1,
+            slotType,
+            name: slotName,
+            startTime: slotStartTime,
+            endTime: slotEndTime,
+            isBreak: slotIsBreak || slotType === 'BREAK',
+          });
+        }
+        setSuccessMsg(`Time slot '${slotName}' (${slotStartTime} - ${slotEndTime}) created successfully.`);
       }
-      setSuccessMsg(`Time slot '${slotName}' (${slotStartTime} - ${slotEndTime}) created successfully.`);
       setIsSlotModalOpen(false);
+      setEditingSlotId(null);
       await fetchTimeSlots();
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to create custom time slot.');
+      setError(err.response?.data?.error?.message || 'Failed to save time slot.');
     } finally {
       setLoading(false);
     }
@@ -425,14 +475,14 @@ export const TimetableManagement: React.FC = () => {
     try {
       const res = await academicApi.assignSubstitute({
         timetableEntryId: selectedTimetableForSub.id,
-        originalFacultyId: selectedTimetableForSub.facultyId,
+        originalFacultyId: selectedTimetableForSub.facultyId || '',
         substituteFacultyId,
         date: substituteDate,
         classId: selectedTimetableForSub.classId,
         sectionId: selectedTimetableForSub.sectionId,
-        subjectId: selectedTimetableForSub.subjectId,
+        subjectId: selectedTimetableForSub.subjectId || '',
         timeSlotId: selectedTimetableForSub.timeSlotId,
-        roomId: selectedTimetableForSub.roomId,
+        roomId: selectedTimetableForSub.roomId || undefined,
         reason: substituteReason,
       });
 
@@ -465,15 +515,37 @@ export const TimetableManagement: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-indigo-600" />
+            Hours: {schoolTimings.schoolStartTime} – {schoolTimings.schoolEndTime} ({DAYS.length}d/wk)
+          </div>
+
           {canManage && (
-            <button
-              onClick={() => setIsSlotModalOpen(true)}
-              className="px-4 py-2 text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow flex items-center gap-2"
-            >
-              <Plus className="w-4 h-4" />
-              Add Custom Time Slot
-            </button>
+            <>
+              <button
+                onClick={() => setIsTimingsModalOpen(true)}
+                className="px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg shadow flex items-center gap-1.5"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                School Hours & Days
+              </button>
+              <button
+                onClick={() => {
+                  setEditingSlotId(null);
+                  setSlotName('Custom Session');
+                  setSlotStartTime(schoolTimings.schoolStartTime);
+                  setSlotEndTime('09:00');
+                  setSlotType('TEACHING');
+                  setSlotIsBreak(false);
+                  setIsSlotModalOpen(true);
+                }}
+                className="px-4 py-2 text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                Add Custom Time Slot
+              </button>
+            </>
           )}
 
           <button
@@ -565,6 +637,48 @@ export const TimetableManagement: React.FC = () => {
             <Layers className="w-4 h-4" />
             Extra / Remedial Sessions ({extraClasses.length})
           </button>
+
+          {canManage && (
+            <button
+              onClick={() => setViewMode('AUDIT_LOGS')}
+              className={`px-4 py-2 text-sm font-medium rounded-lg flex items-center gap-2 ${
+                viewMode === 'AUDIT_LOGS'
+                  ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 font-semibold'
+                  : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+              Timetable Audit Log
+            </button>
+          )}
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setScheduleRange('WEEKLY')}
+              className={`px-2.5 py-1 rounded text-xs font-semibold ${scheduleRange === 'WEEKLY' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600'}`}
+            >
+              Weekly
+            </button>
+            <button
+              type="button"
+              onClick={() => setScheduleRange('DAILY')}
+              className={`px-2.5 py-1 rounded text-xs font-semibold ${scheduleRange === 'DAILY' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600'}`}
+            >
+              Daily
+            </button>
+            {scheduleRange === 'DAILY' && (
+              <select
+                value={selectedSingleDay}
+                onChange={(e) => setSelectedSingleDay(e.target.value)}
+                className="text-xs border rounded px-2 py-1"
+              >
+                {DAYS.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
 
         {/* Filter Row */}
@@ -679,7 +793,7 @@ export const TimetableManagement: React.FC = () => {
       </div>
 
       {/* Main Timetable Visual Period Grid */}
-      {viewMode !== 'EXTRA_CLASSES' && (
+      {viewMode !== 'EXTRA_CLASSES' && viewMode !== 'AUDIT_LOGS' && (
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
           {loading ? (
             <div className="p-12 text-center text-gray-500">Loading timetable grid...</div>
@@ -716,16 +830,33 @@ export const TimetableManagement: React.FC = () => {
                             : 'text-gray-700 dark:text-gray-300'
                         }`}
                       >
-                        <div className="flex items-center justify-center gap-1">
+                        <div className="flex items-center justify-center gap-1.5">
                           <span>{slot.name}</span>
                           {canManage && (
-                            <button
-                              onClick={() => handleDeleteSlot(slot.id)}
-                              title="Delete Slot"
-                              className="text-gray-400 hover:text-red-500 text-[10px]"
-                            >
-                              ✕
-                            </button>
+                            <>
+                              <button
+                                onClick={() => {
+                                  setEditingSlotId(slot.id);
+                                  setSlotName(slot.name);
+                                  setSlotStartTime(slot.startTime);
+                                  setSlotEndTime(slot.endTime);
+                                  setSlotType((slot.slotType as any) || (slot.isBreak ? 'BREAK' : 'TEACHING'));
+                                  setSlotIsBreak(slot.isBreak);
+                                  setIsSlotModalOpen(true);
+                                }}
+                                title="Edit Slot Timing"
+                                className="text-indigo-500 hover:text-indigo-700 text-[10px]"
+                              >
+                                ✎
+                              </button>
+                              <button
+                                onClick={() => handleDeleteSlot(slot.id)}
+                                title="Delete Unused Slot"
+                                className="text-gray-400 hover:text-red-500 text-[10px]"
+                              >
+                                ✕
+                              </button>
+                            </>
                           )}
                         </div>
                         <div className="text-[10px] text-gray-500 font-normal mt-0.5">
@@ -737,7 +868,7 @@ export const TimetableManagement: React.FC = () => {
                 </thead>
 
                 <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                  {DAYS.map((day) => (
+                  {displayedDays.map((day) => (
                     <tr key={day} className="hover:bg-gray-50/50 dark:hover:bg-gray-750">
                       <td className="px-4 py-4 font-bold text-gray-900 dark:text-white bg-gray-50 dark:bg-gray-800/80 border-r border-gray-200 dark:border-gray-700">
                         {day}
@@ -844,7 +975,7 @@ export const TimetableManagement: React.FC = () => {
                                 className="w-full h-full border border-dashed border-emerald-300 dark:border-emerald-700 bg-emerald-50/40 dark:bg-emerald-950/20 hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30 rounded-lg flex flex-col items-center justify-center text-emerald-700 dark:text-emerald-300 transition p-2"
                               >
                                 <Plus className="w-4 h-4 mb-1" />
-                                <span className="text-[10px] font-bold">Period {refSlot.periodNumber}</span>
+                                <span className="text-[10px] font-bold">{refSlot.name}</span>
                                 <span className="text-[9px] text-emerald-600 dark:text-emerald-400">Click to Assign</span>
                               </button>
                             ) : canManage && actualSlot ? (
@@ -867,6 +998,71 @@ export const TimetableManagement: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Class Context: Enrolled Students & Assigned Teachers Together */}
+      {viewMode === 'SECTION' && (enrolledStudents.length > 0 || assignedTeachers.length > 0) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 space-y-2">
+            <h3 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <Users className="w-4 h-4 text-indigo-600" />
+              Enrolled Students in Selected Section ({enrolledStudents.length})
+            </h3>
+            <div className="max-h-52 overflow-y-auto divide-y divide-gray-100 text-xs">
+              {enrolledStudents.length === 0 ? (
+                <p className="text-gray-400 py-2">No active students enrolled in this section.</p>
+              ) : (
+                enrolledStudents.map((st) => (
+                  <div key={st.id} className="py-1.5 flex items-center justify-between">
+                    <span className="font-medium text-gray-800">{st.user?.firstName} {st.user?.lastName}</span>
+                    <span className="font-mono text-[11px] text-indigo-700">Campus #{st.campusId} • Enr {st.enrollmentNumber}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 space-y-2">
+            <h3 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              <User className="w-4 h-4 text-emerald-600" />
+              Assigned Teachers for Selected Class ({assignedTeachers.length})
+            </h3>
+            <div className="max-h-52 overflow-y-auto divide-y divide-gray-100 text-xs">
+              {assignedTeachers.length === 0 ? (
+                <p className="text-gray-400 py-2">No subject teachers assigned yet.</p>
+              ) : (
+                assignedTeachers.map((at) => (
+                  <div key={at.id} className="py-1.5 flex items-center justify-between">
+                    <span className="font-medium text-gray-800">{at.faculty?.user?.firstName} {at.faculty?.user?.lastName}</span>
+                    <span className="text-indigo-700 font-semibold">{at.subject?.name} {at.section?.name ? `(${at.section.name})` : ''}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Audit Logs View */}
+      {viewMode === 'AUDIT_LOGS' && canManage && (
+        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+          <h3 className="font-bold text-sm text-gray-900 dark:text-white">Timetable Modification Audit Trail</h3>
+          {auditLogs.length === 0 ? (
+            <p className="text-xs text-gray-400">No timetable modifications logged yet.</p>
+          ) : (
+            <div className="divide-y divide-gray-100 text-xs max-h-96 overflow-y-auto">
+              {auditLogs.map((log) => (
+                <div key={log.id} className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <div>
+                    <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold mr-2">{log.action}</span>
+                    <span className="text-gray-600 font-mono text-[11px]">{log.newState || log.previousState}</span>
+                  </div>
+                  <span className="text-gray-400 font-mono text-[11px]">{new Date(log.createdAt).toLocaleString()}</span>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -1262,7 +1458,7 @@ export const TimetableManagement: React.FC = () => {
 
             <div className="text-xs p-3 bg-gray-50 dark:bg-gray-700 rounded-lg space-y-1">
               <div>
-                <strong>Subject:</strong> {selectedTimetableForSub.subject.name}
+                <strong>Subject:</strong> {selectedTimetableForSub.subject?.name || '—'}
               </div>
               <div>
                 <strong>Original Faculty:</strong> {selectedTimetableForSub.faculty?.user?.firstName}{' '}
@@ -1347,10 +1543,10 @@ export const TimetableManagement: React.FC = () => {
             <div className="flex justify-between items-center border-b border-gray-100 dark:border-gray-700 pb-3">
               <h3 className="font-bold text-lg text-gray-900 dark:text-white flex items-center gap-2">
                 <Clock className="w-5 h-5 text-indigo-600" />
-                Add Custom Time Slot
+                {editingSlotId ? 'Edit Custom Time Slot' : 'Add Custom Time Slot'}
               </h3>
               <button
-                onClick={() => setIsSlotModalOpen(false)}
+                onClick={() => { setIsSlotModalOpen(false); setEditingSlotId(null); }}
                 className="text-gray-400 hover:text-gray-600 text-sm"
               >
                 ✕
@@ -1358,21 +1554,43 @@ export const TimetableManagement: React.FC = () => {
             </div>
 
             <form onSubmit={handleCreateCustomSlot} className="space-y-3 text-sm">
+              {!editingSlotId && (
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Days Applicable
+                  </label>
+                  <select
+                    value={slotDay}
+                    onChange={(e) => setSlotDay(e.target.value)}
+                    className="w-full border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white p-2 border"
+                  >
+                    <option value="ALL">All Configured Working Days</option>
+                    {DAYS.map((d) => (
+                      <option key={d} value={d}>
+                        {d} Only
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Days Applicable
+                  Slot Type
                 </label>
                 <select
-                  value={slotDay}
-                  onChange={(e) => setSlotDay(e.target.value)}
+                  value={slotType}
+                  onChange={(e) => {
+                    const t = e.target.value as 'TEACHING' | 'BREAK' | 'ASSEMBLY' | 'ACTIVITY';
+                    setSlotType(t);
+                    setSlotIsBreak(t === 'BREAK');
+                  }}
                   className="w-full border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-700 dark:text-white p-2 border"
                 >
-                  <option value="ALL">All Working Days (Mon - Sat)</option>
-                  {DAYS.map((d) => (
-                    <option key={d} value={d}>
-                      {d} Only
-                    </option>
-                  ))}
+                  <option value="TEACHING">Teaching Session</option>
+                  <option value="BREAK">Break / Recess / Lunch</option>
+                  <option value="ASSEMBLY">Morning Assembly</option>
+                  <option value="ACTIVITY">School Activity / Sports</option>
                 </select>
               </div>
 
@@ -1442,8 +1660,74 @@ export const TimetableManagement: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium"
                 >
-                  Create Time Slot
+                  {editingSlotId ? 'Update Time Slot' : 'Create Time Slot'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 5: Configure School Start/End Time & Working Days */}
+      {isTimingsModalOpen && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl border border-gray-200 dark:border-gray-700">
+            <div className="flex justify-between items-center border-b pb-3">
+              <h3 className="font-bold text-lg text-gray-900 dark:text-white flex items-center gap-2">
+                <Clock className="w-5 h-5 text-indigo-600" />
+                Configure School Timings & Working Days
+              </h3>
+              <button onClick={() => setIsTimingsModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-sm">✕</button>
+            </div>
+            <form onSubmit={handleSaveSchoolTimings} className="space-y-4 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">School Opening Time *</label>
+                  <input
+                    type="time"
+                    value={schoolTimings.schoolStartTime}
+                    onChange={(e) => setSchoolTimings({ ...schoolTimings, schoolStartTime: e.target.value })}
+                    required
+                    className="w-full border rounded-lg p-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">School Closing Time *</label>
+                  <input
+                    type="time"
+                    value={schoolTimings.schoolEndTime}
+                    onChange={(e) => setSchoolTimings({ ...schoolTimings, schoolEndTime: e.target.value })}
+                    required
+                    className="w-full border rounded-lg p-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Working Days *</label>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  {ALL_WEEK_DAYS.map((day) => {
+                    const checked = schoolTimings.workingDays.includes(day);
+                    return (
+                      <label key={day} className="flex items-center gap-2 p-2 rounded border bg-slate-50 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...schoolTimings.workingDays, day]
+                              : schoolTimings.workingDays.filter((d) => d !== day);
+                            setSchoolTimings({ ...schoolTimings, workingDays: next });
+                          }}
+                        />
+                        <span>{day}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t">
+                <button type="button" onClick={() => setIsTimingsModalOpen(false)} className="px-4 py-2 border rounded-lg">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium">Save School Hours</button>
               </div>
             </form>
           </div>
