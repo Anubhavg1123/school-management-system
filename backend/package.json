@@ -19,6 +19,8 @@
     "db:backup": "ts-node scripts/db-backup.ts",
     "db:restore-test": "ts-node scripts/db-restore-test.ts",
     "admin:recover": "ts-node scripts/recover-super-admin.ts",
+    "demo:seed": "ts-node scripts/demo-seed.ts",
+    "demo:cleanup": "ts-node scripts/demo-cleanup.ts",
     "test": "vitest run --fileParallelism=false",
     "test:watch": "vitest --fileParallelism=false"
   },

@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ShieldCheck, Lock, User, AlertCircle, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { DemoModeBanner } from '../../components/common/DemoModeBanner';
 import { UserRoleEnum } from '../../types';
 
 export const Login: React.FC = () => {
@@ -32,7 +33,9 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative overflow-hidden">
+    <div className="min-h-screen bg-slate-900 flex flex-col relative overflow-hidden">
+      <DemoModeBanner />
+      <div className="flex-1 flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative">
       {/* Background glowing decorations */}
       <div className="absolute -top-40 -right-40 w-96 h-96 bg-brand-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -125,6 +128,7 @@ export const Login: React.FC = () => {
             </Link>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
