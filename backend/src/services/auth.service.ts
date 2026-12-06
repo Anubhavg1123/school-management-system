@@ -23,6 +23,26 @@ function generateAdminRecoveryCode(): string {
   return `${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}-${chars.slice(12, 16).join('')}`;
 }
 
+let adminRecoveryIndexesEnsured = false;
+
+async function ensureAdminRecoveryIndexes(): Promise<void> {
+  if (adminRecoveryIndexesEnsured) return;
+  try {
+    await prisma.$runCommandRaw({
+      createIndexes: 'AdminRecoveryCode',
+      indexes: [
+        { key: { codeHash: 1 }, name: 'AdminRecoveryCode_codeHash_key', unique: true },
+        { key: { userId: 1, isUsed: 1 }, name: 'AdminRecoveryCode_userId_isUsed_idx' },
+        { key: { issuedByUserId: 1 }, name: 'AdminRecoveryCode_issuedByUserId_idx' },
+        { key: { expiresAt: 1 }, name: 'AdminRecoveryCode_expiresAt_idx' },
+      ],
+    });
+    adminRecoveryIndexesEnsured = true;
+  } catch {
+    // Idempotent best-effort sync on serverless cold starts
+  }
+}
+
 export class AuthService {
   static async register(data: {
     email: string;
@@ -948,6 +968,8 @@ export class AuthService {
     const codeHash = hashTokenString(`${targetUser.id}:${normalizedCode}`);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 10 * 60 * 1000); // 10-minute strict expiry
+
+    await ensureAdminRecoveryIndexes();
 
     await prisma.$transaction(async (tx) => {
       await tx.adminRecoveryCode.updateMany({
