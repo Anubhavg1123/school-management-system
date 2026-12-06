@@ -120,7 +120,7 @@ export class NotificationService {
                 parent_name: primaryGuardian?.fullName || 'Parent',
                 student_name: `${student.user.firstName} ${student.user.lastName}`,
                 date: dateStr,
-                school_name: 'St. Lawrence School',
+                school_name: 'School Academy',
               },
             });
           }

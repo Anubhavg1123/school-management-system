@@ -1,7 +1,15 @@
 import { Router } from 'express';
-import { AuthController, registerSchema, loginSchema, refreshTokenSchema, changePasswordSchema } from '../controllers/auth.controller';
+import {
+  AuthController,
+  registerSchema,
+  loginSchema,
+  refreshTokenSchema,
+  changePasswordSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+} from '../controllers/auth.controller';
 import { validateRequest } from '../middleware/validate';
-import { authRateLimiter } from '../middleware/rateLimit';
+import { authRateLimiter, passwordResetRateLimiter } from '../middleware/rateLimit';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -10,6 +18,8 @@ const router = Router();
 router.post('/register', authRateLimiter, validateRequest({ body: registerSchema }), AuthController.register);
 router.post('/login', authRateLimiter, validateRequest({ body: loginSchema }), AuthController.login);
 router.post('/refresh', authRateLimiter, validateRequest({ body: refreshTokenSchema }), AuthController.refresh);
+router.post('/forgot-password', passwordResetRateLimiter, validateRequest({ body: forgotPasswordSchema }), AuthController.forgotPassword);
+router.post('/reset-password', authRateLimiter, validateRequest({ body: resetPasswordSchema }), AuthController.resetPassword);
 
 import mfaRoutes from './mfa.routes';
 

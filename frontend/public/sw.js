@@ -1,5 +1,5 @@
-// St. Lawrence Service Worker (Safe Shell Cache only - zero sensitive credential caching)
-const CACHE_NAME = 'stlawrence-static-v1';
+// School Academy Service Worker (Safe Shell Cache only - zero sensitive credential caching)
+const CACHE_NAME = 'school-academy-static-v1';
 const STATIC_ASSETS = ['/', '/index.html', '/manifest.json'];
 
 self.addEventListener('install', (event) => {

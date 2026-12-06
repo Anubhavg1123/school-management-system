@@ -162,8 +162,8 @@ export async function runCleanSchoolSeed(options?: { includeBootstrapAdminIfMiss
   // 3. System Settings (Flexible School Timings; NO periods_per_day)
   await prisma.systemSetting.deleteMany({ where: { key: 'periods_per_day' } });
   const defaultSettings = [
-    { key: 'institution_name', value: 'St. Lawrence Public School', category: 'GENERAL', description: 'Official name of the school.' },
-    { key: 'institution_code', value: 'SLA-2026', category: 'GENERAL', description: 'Institutional identification code.' },
+    { key: 'institution_name', value: 'School Academy', category: 'GENERAL', description: 'Official name of the school.' },
+    { key: 'institution_code', value: 'SA-2026', category: 'GENERAL', description: 'Institutional identification code.' },
     { key: 'school_start_time', value: '08:00', category: 'TIMETABLE', description: 'School opening time (24h HH:MM).' },
     { key: 'school_end_time', value: '14:00', category: 'TIMETABLE', description: 'School closing time (24h HH:MM).' },
     { key: 'working_days', value: 'MONDAY,TUESDAY,WEDNESDAY,THURSDAY,FRIDAY,SATURDAY', category: 'TIMETABLE', description: 'Comma-separated active school working days.' },
@@ -187,7 +187,7 @@ export async function runCleanSchoolSeed(options?: { includeBootstrapAdminIfMiss
   if (!inst) {
     await prisma.institutionSettings.create({
       data: {
-        institutionName: 'St. Lawrence Public School',
+        institutionName: 'School Academy',
         address: '100 Campus Avenue, Knowledge City',
         contactPhone: '+91 98765 43210',
         contactEmail: 'principal@school.edu',

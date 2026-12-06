@@ -1,6 +1,6 @@
-# School Management System (Classes 1 – 10)
+# School Academy — School Management System (Classes 1 – 10)
 
-A real-world, production-ready **School Management System** designed specifically for Primary, Middle, and Secondary school education (Classes 1 through 10). Backed by normalized relational database schemas, multi-tier RBAC/PBAC governance, permanent 5-digit sequential Campus IDs, flexible timetable scheduling, real-time student roll call, and institutional administration.
+A real-world, production-ready **School Academy** management platform designed specifically for Primary, Middle, and Secondary school education (Classes 1 through 10). Backed by normalized relational database schemas, multi-tier RBAC/PBAC governance, permanent 5-digit sequential Campus IDs, flexible timetable scheduling, real-time student roll call, and institutional administration.
 
 ---
 

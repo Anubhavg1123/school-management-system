@@ -44,7 +44,7 @@ export const Login: React.FC = () => {
           </div>
         </div>
         <h2 className="mt-4 text-center text-2xl font-bold tracking-tight text-white">
-          St. Lawrence Academy
+          School Academy
         </h2>
         <p className="mt-1 text-center text-xs font-medium text-slate-400">
           Production Institutional Management Portal
@@ -80,6 +80,15 @@ export const Login: React.FC = () => {
               placeholder="••••••••••••"
               leftIcon={<Lock className="w-4 h-4" />}
             />
+
+            <div className="flex justify-end -mt-1">
+              <Link
+                to="/forgot-password"
+                className="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline transition-colors"
+              >
+                Forgot Password?
+              </Link>
+            </div>
 
             <div className="pt-2">
               <Button

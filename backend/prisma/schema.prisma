@@ -159,6 +159,7 @@ model User {
   ownedIncidents                InstitutionalIncident[]       @relation("OwnedIncidents")
   requestedDataCorrections      DataCorrectionRequest[]       @relation("RequestedDataCorrections")
   approvedDataCorrections       DataCorrectionRequest[]       @relation("ApprovedDataCorrections")
+  passwordResetTokens           PasswordResetToken[]
 
   @@index([username])
   @@index([status])
@@ -1877,7 +1878,7 @@ model GenericApprovalHistory {
 
 model InstitutionSettings {
   id                             String   @id @default(cuid()) @map("_id")
-  institutionName                String   @default("St. Lawrence Educational Academy")
+  institutionName                String   @default("School Academy")
   logoUrl                        String?
   address                        String?  @default("100 Campus Avenue, Knowledge City")
   contactPhone                   String?  @default("+91 98765 43210")
@@ -3015,4 +3016,19 @@ model TimetableAuditLog {
   @@index([sectionId])
   @@index([performedByUserId])
   @@index([createdAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid()) @map("_id")
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  isUsed    Boolean   @default(false)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isUsed])
+  @@index([expiresAt])
 }

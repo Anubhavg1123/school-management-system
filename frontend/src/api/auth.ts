@@ -37,4 +37,17 @@ export const authApi = {
     const res = await apiClient.post<ApiResponse<{ message: string }>>('/auth/change-password', data);
     return res.data;
   },
+
+  forgotPassword: async (email: string) => {
+    const res = await apiClient.post<ApiResponse<{ message: string; emailDeliveryConfigured: boolean }>>(
+      '/auth/forgot-password',
+      { email }
+    );
+    return res.data;
+  },
+
+  resetPassword: async (data: { token: string; newPassword: string; confirmPassword: string }) => {
+    const res = await apiClient.post<ApiResponse<{ message: string }>>('/auth/reset-password', data);
+    return res.data;
+  },
 };

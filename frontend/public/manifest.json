@@ -1,7 +1,7 @@
 {
-  "short_name": "StLawrence",
-  "name": "St. Lawrence School Management System",
-  "description": "Production Institutional Management Platform for St. Lawrence School & College",
+  "short_name": "SchoolAcademy",
+  "name": "School Academy — School Management System",
+  "description": "Production Institutional School Management Platform for School Academy (Classes 1–10)",
   "icons": [
     {
       "src": "/favicon.ico",

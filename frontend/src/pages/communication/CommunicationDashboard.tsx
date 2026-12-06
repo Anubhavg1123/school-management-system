@@ -34,7 +34,7 @@ export const CommunicationDashboard: React.FC = () => {
       parent_name: 'David Patel',
       student_name: 'Alex Patel',
       date: new Date().toISOString().split('T')[0],
-      school_name: 'St. Lawrence School',
+      school_name: 'School Academy',
     },
   });
 

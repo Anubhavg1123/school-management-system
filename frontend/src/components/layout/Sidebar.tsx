@@ -183,8 +183,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         <div className="h-16 flex items-center px-6 border-b border-slate-800 bg-slate-950/40">
           <ShieldCheck className="w-7 h-7 text-brand-400 mr-2.5 shrink-0" />
           <div className="overflow-hidden">
-            <h1 className="text-sm font-bold text-white tracking-wide truncate">ST. LAWRENCE</h1>
-            <p className="text-[10px] text-slate-400 uppercase tracking-widest font-semibold">Management System</p>
+            <h1 className="text-sm font-bold text-white tracking-wide truncate">SCHOOL ACADEMY</h1>
+            <p className="text-[10px] text-slate-400 uppercase tracking-widest font-semibold">School Portal (1–10)</p>
           </div>
         </div>
 

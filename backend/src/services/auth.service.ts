@@ -1,9 +1,12 @@
+import crypto from 'crypto';
 import { prisma } from '../prisma';
 import { hashPassword, comparePassword, validatePasswordStrength } from '../utils/password';
 import { generateAccessToken, generateRefreshToken, hashTokenString, verifyRefreshToken } from '../utils/jwt';
 import { AppError } from '../middleware/errorHandler';
 import { config } from '../config';
 import { AuditService } from './audit.service';
+import { EmailService } from './email.service';
+import { logger } from '../utils/logger';
 import { UserStatusEnum, RegistrationStatusEnum } from '../types';
 
 export class AuthService {
@@ -536,5 +539,206 @@ export class AuthService {
     });
 
     return { message: 'Password updated successfully. Please log in again.' };
+  }
+
+  static async requestPasswordReset(email: string, ipAddress?: string, userAgent?: string) {
+    const normalizedEmail = email.toLowerCase().trim();
+    const genericResponse = {
+      message:
+        'If an active account matching that email exists in School Academy, a password reset link has been processed.',
+      emailDeliveryConfigured: EmailService.isConfigured(),
+    };
+
+    const user = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        status: true,
+      },
+    });
+
+    // Only allow password reset for existing active/locked accounts; never expose existence, never create accounts
+    if (!user || (user.status !== UserStatusEnum.ACTIVE && user.status !== UserStatusEnum.LOCKED)) {
+      return genericResponse;
+    }
+
+    // Invalidate any prior unused reset tokens for this user
+    await prisma.passwordResetToken.updateMany({
+      where: { userId: user.id, isUsed: false },
+      data: { isUsed: true, usedAt: new Date() },
+    });
+
+    // 256-bit cryptographically secure random single-use token; store ONLY SHA-256 hash
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashTokenString(rawToken);
+    const expiresAt = new Date(Date.now() + 20 * 60 * 1000); // 20 minutes
+
+    await prisma.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+        isUsed: false,
+      },
+    });
+
+    const frontendBase = (
+      process.env.FRONTEND_URL ||
+      config.security.corsOrigin.split(',')[0] ||
+      'http://localhost:5173'
+    )
+      .trim()
+      .replace(/\/$/, '');
+    const resetLink = `${frontendBase}/reset-password?token=${rawToken}`;
+
+    let delivered = false;
+    try {
+      await EmailService.sendEmail({
+        toEmail: user.email,
+        userId: user.id,
+        subject: 'School Academy — Password Reset Request',
+        bodyText: [
+          `Hello ${user.firstName || 'User'},`,
+          '',
+          'We received a request to reset your School Academy portal password.',
+          `Open the link below within 20 minutes to choose a new password (single-use link):`,
+          resetLink,
+          '',
+          'If you did not request a password reset, you can safely ignore this message.',
+          '',
+          'Regards,',
+          'School Academy Administration',
+        ].join('\n'),
+        bodyHtml: `
+          <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
+            <h2 style="color:#1e293b;">School Academy — Password Reset</h2>
+            <p>Hello ${user.firstName || 'User'},</p>
+            <p>We received a request to reset your School Academy account password. This single-use link expires in <strong>20 minutes</strong>.</p>
+            <p style="margin:24px 0;">
+              <a href="${resetLink}" style="background:#4f46e5;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">
+                Reset Password
+              </a>
+            </p>
+            <p style="font-size:12px;color:#475569;">If you did not request this reset, please ignore this email.</p>
+          </div>
+        `,
+      });
+      delivered = true;
+    } catch (err: any) {
+      // Never log rawToken or resetLink; accurately record delivery failure/unconfigured status
+      logger.warn(`Password reset email delivery unavailable for userId=${user.id}: ${err?.code || 'EMAIL_ERROR'}`);
+    }
+
+    await AuditService.log({
+      userId: user.id,
+      action: 'PASSWORD_RESET_REQUESTED',
+      entityType: 'User',
+      entityId: user.id,
+      afterState: { emailDelivered: delivered, expiresAt: expiresAt.toISOString() },
+      ipAddress,
+      userAgent,
+    });
+
+    return genericResponse;
+  }
+
+  static async resetPassword(params: {
+    token: string;
+    newPassword: string;
+    confirmPassword?: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }) {
+    if (params.confirmPassword !== undefined && params.newPassword !== params.confirmPassword) {
+      throw new AppError('New password and confirmation password do not match.', 400, 'PASSWORD_MISMATCH');
+    }
+
+    const strength = validatePasswordStrength(params.newPassword);
+    if (!strength.valid) {
+      throw new AppError(strength.message || 'Weak password.', 400, 'WEAK_PASSWORD');
+    }
+
+    const trimmedToken = (params.token || '').trim();
+    if (trimmedToken.length < 32) {
+      throw new AppError('Invalid, used, or expired password reset token.', 400, 'INVALID_RESET_TOKEN');
+    }
+
+    const tokenHash = hashTokenString(trimmedToken);
+    const resetRecord = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: { select: { id: true, status: true } } },
+    });
+
+    if (
+      !resetRecord ||
+      resetRecord.isUsed ||
+      resetRecord.expiresAt <= new Date() ||
+      (resetRecord.user.status !== UserStatusEnum.ACTIVE && resetRecord.user.status !== UserStatusEnum.LOCKED)
+    ) {
+      throw new AppError(
+        'This password reset link is invalid, has already been used, or has expired.',
+        400,
+        'INVALID_OR_EXPIRED_RESET_TOKEN'
+      );
+    }
+
+    const newHash = await hashPassword(params.newPassword);
+    const usedTimestamp = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      // Atomic single-use claim prevents concurrent token replay
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: resetRecord.id,
+          isUsed: false,
+          expiresAt: { gt: usedTimestamp },
+        },
+        data: { isUsed: true, usedAt: usedTimestamp },
+      });
+
+      if (claimed.count !== 1) {
+        throw new AppError(
+          'This password reset link has already been used or expired.',
+          400,
+          'INVALID_OR_EXPIRED_RESET_TOKEN'
+        );
+      }
+
+      // Preserve roles, permissions, and account status; only update passwordHash and clear lockouts
+      await tx.user.update({
+        where: { id: resetRecord.userId },
+        data: {
+          passwordHash: newHash,
+          failedLoginAttempts: 0,
+          lockoutUntil: null,
+        },
+      });
+
+      // Invalidate all remaining reset tokens and all active refresh sessions
+      await tx.passwordResetToken.updateMany({
+        where: { userId: resetRecord.userId, isUsed: false },
+        data: { isUsed: true, usedAt: usedTimestamp },
+      });
+
+      await tx.refreshToken.updateMany({
+        where: { userId: resetRecord.userId, isRevoked: false },
+        data: { isRevoked: true },
+      });
+    });
+
+    await AuditService.log({
+      userId: resetRecord.userId,
+      action: 'PASSWORD_RESET_COMPLETED',
+      entityType: 'User',
+      entityId: resetRecord.userId,
+      ipAddress: params.ipAddress,
+      userAgent: params.userAgent,
+    });
+
+    return {
+      message: 'Your School Academy password has been reset successfully. You can now log in with your new password.',
+    };
   }
 }

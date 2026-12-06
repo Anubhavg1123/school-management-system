@@ -29,7 +29,7 @@ export class InstitutionSettingsService {
     if (!settings) {
       settings = await prisma.institutionSettings.create({
         data: {
-          institutionName: 'St. Lawrence Educational Academy',
+          institutionName: 'School Academy',
           address: '100 Campus Avenue, Knowledge City',
           contactPhone: '+91 98765 43210',
           contactEmail: 'principal@school.edu',

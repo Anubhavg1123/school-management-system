@@ -178,7 +178,7 @@ export const Register: React.FC = () => {
           </div>
           <h1 className="text-xl font-bold">Institutional Access Application</h1>
           <p className="text-xs text-brand-200 mt-0.5">
-            St. Lawrence Management System — User Registration & Verification
+            School Academy — User Registration &amp; Verification
           </p>
         </div>
 

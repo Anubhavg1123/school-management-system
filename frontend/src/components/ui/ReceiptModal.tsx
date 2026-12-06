@@ -50,8 +50,8 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-sm tracking-wide">ST. LAWRENCE ACADEMY</h3>
-                <p className="text-[10px] text-slate-500">Official Institutional Fee Receipt</p>
+                <h3 className="font-bold text-slate-900 text-sm tracking-wide">SCHOOL ACADEMY</h3>
+                <p className="text-[10px] text-slate-500">Official School Fee Receipt</p>
               </div>
             </div>
             <div className="text-right">

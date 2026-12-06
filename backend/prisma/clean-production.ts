@@ -128,6 +128,7 @@ async function cleanProduction() {
     prisma.configAuditLog.deleteMany({}),
     prisma.approvalRecord.deleteMany({}),
     prisma.registrationRequest.deleteMany({}),
+    prisma.passwordResetToken.deleteMany({}),
     prisma.refreshToken.deleteMany({}),
     prisma.auditLog.deleteMany({}),
   ]);

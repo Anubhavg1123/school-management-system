@@ -41,6 +41,16 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(8, 'New password must be at least 8 characters'),
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().email('Valid email address is required'),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(32, 'Valid reset token is required'),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+  confirmPassword: z.string().min(8, 'Confirmation password is required').optional(),
+});
+
 export class AuthController {
   static async register(req: Request, res: Response, next: NextFunction) {
     try {
@@ -131,6 +141,38 @@ export class AuthController {
         req.body.newPassword,
         typeof ipAddress === 'string' ? ipAddress : undefined
       );
+      return sendSuccess(res, result, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async forgotPassword(req: Request, res: Response, next: NextFunction) {
+    try {
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const userAgent = req.get('user-agent');
+      const result = await AuthService.requestPasswordReset(
+        req.body.email,
+        typeof ipAddress === 'string' ? ipAddress : undefined,
+        userAgent
+      );
+      return sendSuccess(res, result, 200);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async resetPassword(req: Request, res: Response, next: NextFunction) {
+    try {
+      const ipAddress = req.ip || req.socket.remoteAddress;
+      const userAgent = req.get('user-agent');
+      const result = await AuthService.resetPassword({
+        token: req.body.token,
+        newPassword: req.body.newPassword,
+        confirmPassword: req.body.confirmPassword,
+        ipAddress: typeof ipAddress === 'string' ? ipAddress : undefined,
+        userAgent,
+      });
       return sendSuccess(res, result, 200);
     } catch (error) {
       next(error);
