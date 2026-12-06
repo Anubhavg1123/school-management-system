@@ -7,7 +7,21 @@ import { config } from '../config';
 import { AuditService } from './audit.service';
 import { EmailService } from './email.service';
 import { logger } from '../utils/logger';
-import { UserStatusEnum, RegistrationStatusEnum } from '../types';
+import { UserStatusEnum, RegistrationStatusEnum, UserRoleEnum } from '../types';
+
+const RECOVERY_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function normalizeRecoveryCode(rawCode: string): string {
+  return (rawCode || '').replace(/[\s-]+/g, '').toUpperCase().trim();
+}
+
+function generateAdminRecoveryCode(): string {
+  const chars: string[] = [];
+  for (let i = 0; i < 16; i += 1) {
+    chars.push(RECOVERY_CODE_ALPHABET[crypto.randomInt(0, RECOVERY_CODE_ALPHABET.length)]);
+  }
+  return `${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}-${chars.slice(12, 16).join('')}`;
+}
 
 export class AuthService {
   static async register(data: {
@@ -739,6 +753,471 @@ export class AuthService {
 
     return {
       message: 'Your School Academy password has been reset successfully. You can now log in with your new password.',
+    };
+  }
+
+  static async lookupAccountForAdminRecovery(
+    adminUserId: string,
+    targetEmail: string,
+    ipAddress?: string,
+    userAgent?: string
+  ) {
+    const adminUser = await prisma.user.findUnique({
+      where: { id: adminUserId },
+      include: { userRoles: { include: { role: true } } },
+    });
+
+    const isSuperAdmin =
+      adminUser &&
+      adminUser.status === UserStatusEnum.ACTIVE &&
+      (adminUser.activeRole === UserRoleEnum.SUPER_ADMIN ||
+        adminUser.userRoles.some((ur) => ur.role.name === UserRoleEnum.SUPER_ADMIN));
+
+    if (!isSuperAdmin) {
+      throw new AppError('Only an active Super Administrator can look up accounts for recovery.', 403, 'FORBIDDEN');
+    }
+
+    const normalizedEmail = targetEmail.toLowerCase().trim();
+    const targetUser = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        firstName: true,
+        lastName: true,
+        activeRole: true,
+        status: true,
+        lockoutUntil: true,
+        lastLoginAt: true,
+      },
+    });
+
+    const eligibleStatuses = new Set<string>([UserStatusEnum.ACTIVE, UserStatusEnum.LOCKED]);
+    const eligibleForRecovery = Boolean(targetUser && eligibleStatuses.has(targetUser.status));
+
+    await AuditService.log({
+      userId: adminUser.id,
+      action: 'ADMIN_RECOVERY_ACCOUNT_LOOKUP',
+      entityType: 'User',
+      entityId: targetUser?.id || null,
+      afterState: {
+        adminEmail: adminUser.email,
+        targetEmail: normalizedEmail,
+        found: Boolean(targetUser),
+        eligibleForRecovery,
+      },
+      status: targetUser ? 'SUCCESS' : 'FAILURE',
+      errorMessage: targetUser ? null : 'Account not found for email lookup',
+      ipAddress,
+      userAgent,
+    });
+
+    if (!targetUser) {
+      return { found: false, account: null };
+    }
+
+    return {
+      found: true,
+      account: {
+        id: targetUser.id,
+        email: targetUser.email,
+        username: targetUser.username,
+        firstName: targetUser.firstName,
+        lastName: targetUser.lastName,
+        activeRole: targetUser.activeRole,
+        status: targetUser.status,
+        isLocked: Boolean(targetUser.lockoutUntil && targetUser.lockoutUntil > new Date()),
+        lastLoginAt: targetUser.lastLoginAt,
+        eligibleForRecovery,
+        ineligibilityReason: eligibleForRecovery
+          ? null
+          : `Accounts with status "${targetUser.status}" are not eligible for password recovery.`,
+      },
+    };
+  }
+
+  static async issueAdminRecoveryCode(params: {
+    adminUserId: string;
+    targetEmail: string;
+    adminPassword: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }) {
+    const normalizedEmail = params.targetEmail.toLowerCase().trim();
+
+    const adminUser = await prisma.user.findUnique({
+      where: { id: params.adminUserId },
+      include: { userRoles: { include: { role: true } } },
+    });
+
+    const isSuperAdmin =
+      adminUser &&
+      adminUser.status === UserStatusEnum.ACTIVE &&
+      (adminUser.activeRole === UserRoleEnum.SUPER_ADMIN ||
+        adminUser.userRoles.some((ur) => ur.role.name === UserRoleEnum.SUPER_ADMIN));
+
+    if (!isSuperAdmin) {
+      throw new AppError(
+        'Access denied. Only an active Super Administrator can issue recovery codes.',
+        403,
+        'FORBIDDEN'
+      );
+    }
+
+    const reauthValid = await comparePassword(params.adminPassword, adminUser.passwordHash);
+    if (!reauthValid) {
+      await AuditService.log({
+        userId: adminUser.id,
+        action: 'ADMIN_RECOVERY_CODE_ISSUED',
+        entityType: 'User',
+        afterState: {
+          adminEmail: adminUser.email,
+          targetEmail: normalizedEmail,
+          outcome: 'REAUTHENTICATION_FAILED',
+        },
+        status: 'FAILURE',
+        errorMessage: 'Administrator password verification failed.',
+        ipAddress: params.ipAddress,
+        userAgent: params.userAgent,
+      });
+      throw new AppError(
+        'Administrator re-authentication failed. Please enter your current Super Administrator password.',
+        401,
+        'REAUTHENTICATION_FAILED'
+      );
+    }
+
+    const targetUser = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        firstName: true,
+        lastName: true,
+        activeRole: true,
+        status: true,
+      },
+    });
+
+    if (!targetUser) {
+      await AuditService.log({
+        userId: adminUser.id,
+        action: 'ADMIN_RECOVERY_CODE_ISSUED',
+        entityType: 'User',
+        afterState: {
+          adminEmail: adminUser.email,
+          targetEmail: normalizedEmail,
+          outcome: 'TARGET_USER_NOT_FOUND',
+        },
+        status: 'FAILURE',
+        errorMessage: 'Target account not found.',
+        ipAddress: params.ipAddress,
+        userAgent: params.userAgent,
+      });
+      throw new AppError('No School Academy account exists with that email address.', 404, 'USER_NOT_FOUND');
+    }
+
+    if (targetUser.status !== UserStatusEnum.ACTIVE && targetUser.status !== UserStatusEnum.LOCKED) {
+      await AuditService.log({
+        userId: adminUser.id,
+        action: 'ADMIN_RECOVERY_CODE_ISSUED',
+        entityType: 'User',
+        entityId: targetUser.id,
+        afterState: {
+          adminEmail: adminUser.email,
+          targetEmail: targetUser.email,
+          targetStatus: targetUser.status,
+          outcome: 'ACCOUNT_NOT_ELIGIBLE',
+        },
+        status: 'FAILURE',
+        errorMessage: `Target account has ineligible status ${targetUser.status}.`,
+        ipAddress: params.ipAddress,
+        userAgent: params.userAgent,
+      });
+      throw new AppError(
+        `Cannot issue recovery code for an account with status "${targetUser.status}".`,
+        400,
+        'ACCOUNT_NOT_ELIGIBLE'
+      );
+    }
+
+    const rawCode = generateAdminRecoveryCode();
+    const normalizedCode = normalizeRecoveryCode(rawCode);
+    const codeHash = hashTokenString(`${targetUser.id}:${normalizedCode}`);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 10 * 60 * 1000); // 10-minute strict expiry
+
+    await prisma.$transaction(async (tx) => {
+      await tx.adminRecoveryCode.updateMany({
+        where: { userId: targetUser.id, isUsed: false },
+        data: { isUsed: true, usedAt: now },
+      });
+
+      await tx.adminRecoveryCode.create({
+        data: {
+          userId: targetUser.id,
+          issuedByUserId: adminUser.id,
+          codeHash,
+          expiresAt,
+          isUsed: false,
+        },
+      });
+    });
+
+    await AuditService.log({
+      userId: adminUser.id,
+      action: 'ADMIN_RECOVERY_CODE_ISSUED',
+      entityType: 'User',
+      entityId: targetUser.id,
+      afterState: {
+        adminUserId: adminUser.id,
+        adminEmail: adminUser.email,
+        targetUserId: targetUser.id,
+        targetEmail: targetUser.email,
+        expiresAt: expiresAt.toISOString(),
+        outcome: 'ISSUED',
+      },
+      status: 'SUCCESS',
+      ipAddress: params.ipAddress,
+      userAgent: params.userAgent,
+    });
+
+    return {
+      targetUser: {
+        id: targetUser.id,
+        email: targetUser.email,
+        username: targetUser.username,
+        firstName: targetUser.firstName,
+        lastName: targetUser.lastName,
+        activeRole: targetUser.activeRole,
+        status: targetUser.status,
+      },
+      recoveryCode: rawCode,
+      expiresAt: expiresAt.toISOString(),
+      expiresInMinutes: 10,
+      emailDeliveryConfigured: EmailService.isConfigured(),
+    };
+  }
+
+  static async resetPasswordWithAdminCode(params: {
+    email: string;
+    code: string;
+    newPassword: string;
+    confirmPassword?: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }) {
+    if (params.confirmPassword !== undefined && params.newPassword !== params.confirmPassword) {
+      throw new AppError('New password and confirmation password do not match.', 400, 'PASSWORD_MISMATCH');
+    }
+
+    const strength = validatePasswordStrength(params.newPassword);
+    if (!strength.valid) {
+      throw new AppError(strength.message || 'Weak password.', 400, 'WEAK_PASSWORD');
+    }
+
+    const normalizedEmail = (params.email || '').toLowerCase().trim();
+    const normalizedCode = normalizeRecoveryCode(params.code);
+    const genericInvalidMessage = 'Invalid, expired, or already used recovery code for this account.';
+
+    if (!normalizedEmail || normalizedCode.length < 12) {
+      throw new AppError(genericInvalidMessage, 400, 'INVALID_OR_EXPIRED_RECOVERY_CODE');
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, email: true, status: true },
+    });
+
+    if (!user || (user.status !== UserStatusEnum.ACTIVE && user.status !== UserStatusEnum.LOCKED)) {
+      await AuditService.log({
+        userId: user?.id || null,
+        action: 'PASSWORD_RESET_WITH_CODE_FAILED',
+        entityType: 'User',
+        entityId: user?.id || null,
+        afterState: {
+          targetEmail: normalizedEmail,
+          outcome: user ? 'ACCOUNT_INELIGIBLE' : 'UNKNOWN_ACCOUNT',
+        },
+        status: 'FAILURE',
+        errorMessage: 'Recovery code validation failed.',
+        ipAddress: params.ipAddress,
+        userAgent: params.userAgent,
+      });
+      throw new AppError(genericInvalidMessage, 400, 'INVALID_OR_EXPIRED_RECOVERY_CODE');
+    }
+
+    const now = new Date();
+    const codeHash = hashTokenString(`${user.id}:${normalizedCode}`);
+    const record = await prisma.adminRecoveryCode.findUnique({
+      where: { codeHash },
+    });
+
+    if (
+      !record ||
+      record.userId !== user.id ||
+      record.isUsed ||
+      record.expiresAt <= now ||
+      record.failedAttempts >= 5
+    ) {
+      if (!record || record.userId !== user.id) {
+        // Guard against brute-force guesses targeting a known email's active recovery code
+        await prisma.adminRecoveryCode.updateMany({
+          where: { userId: user.id, isUsed: false, expiresAt: { gt: now } },
+          data: { failedAttempts: { increment: 1 } },
+        });
+        await prisma.adminRecoveryCode.updateMany({
+          where: { userId: user.id, isUsed: false, failedAttempts: { gte: 5 } },
+          data: { isUsed: true, usedAt: now },
+        });
+      }
+
+      await AuditService.log({
+        userId: user.id,
+        action: 'PASSWORD_RESET_WITH_CODE_FAILED',
+        entityType: 'User',
+        entityId: user.id,
+        afterState: {
+          targetEmail: user.email,
+          outcome: !record || record.userId !== user.id
+            ? 'CODE_MISMATCH'
+            : record.isUsed
+            ? 'CODE_ALREADY_USED'
+            : record.expiresAt <= now
+            ? 'CODE_EXPIRED'
+            : 'MAX_ATTEMPTS_EXCEEDED',
+        },
+        status: 'FAILURE',
+        errorMessage: 'Invalid, expired, or already used recovery code.',
+        ipAddress: params.ipAddress,
+        userAgent: params.userAgent,
+      });
+
+      throw new AppError(genericInvalidMessage, 400, 'INVALID_OR_EXPIRED_RECOVERY_CODE');
+    }
+
+    const newHash = await hashPassword(params.newPassword);
+
+    await prisma.$transaction(async (tx) => {
+      // Atomic single-use claim prevents concurrent recovery-code replay
+      const claimed = await tx.adminRecoveryCode.updateMany({
+        where: {
+          id: record.id,
+          userId: user.id,
+          isUsed: false,
+          expiresAt: { gt: now },
+          failedAttempts: { lt: 5 },
+        },
+        data: { isUsed: true, usedAt: now },
+      });
+
+      if (claimed.count !== 1) {
+        throw new AppError(genericInvalidMessage, 400, 'INVALID_OR_EXPIRED_RECOVERY_CODE');
+      }
+
+      // Preserve user role, permissions, and account status
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash: newHash,
+          failedLoginAttempts: 0,
+          lockoutUntil: null,
+        },
+      });
+
+      // Invalidate all remaining unused recovery codes/tokens and revoke all refresh sessions
+      await tx.adminRecoveryCode.updateMany({
+        where: { userId: user.id, isUsed: false },
+        data: { isUsed: true, usedAt: now },
+      });
+
+      await tx.passwordResetToken.updateMany({
+        where: { userId: user.id, isUsed: false },
+        data: { isUsed: true, usedAt: now },
+      });
+
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id, isRevoked: false },
+        data: { isRevoked: true },
+      });
+    });
+
+    await AuditService.log({
+      userId: user.id,
+      action: 'PASSWORD_RESET_WITH_CODE_COMPLETED',
+      entityType: 'User',
+      entityId: user.id,
+      afterState: {
+        targetUserId: user.id,
+        targetEmail: user.email,
+        issuedByUserId: record.issuedByUserId,
+        outcome: 'SUCCESS',
+      },
+      status: 'SUCCESS',
+      ipAddress: params.ipAddress,
+      userAgent: params.userAgent,
+    });
+
+    return {
+      message:
+        'Your School Academy password has been reset successfully. All active sessions have been signed out. You can now sign in with your new password.',
+    };
+  }
+
+  static async getAdminRecoveryAuditHistory(limit = 20) {
+    const recoveryActions = [
+      'ADMIN_RECOVERY_ACCOUNT_LOOKUP',
+      'ADMIN_RECOVERY_CODE_ISSUED',
+      'PASSWORD_RESET_WITH_CODE_COMPLETED',
+      'PASSWORD_RESET_WITH_CODE_FAILED',
+      'PASSWORD_RESET_REQUESTED',
+      'PASSWORD_RESET_COMPLETED',
+      'OWNER_CLI_SUPER_ADMIN_RECOVERY',
+    ];
+
+    const logs = await prisma.auditLog.findMany({
+      where: {
+        action: { in: recoveryActions },
+      },
+      take: Math.min(Math.max(limit, 1), 50),
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            activeRole: true,
+          },
+        },
+      },
+    });
+
+    return {
+      emailDeliveryConfigured: EmailService.isConfigured(),
+      logs: logs.map((entry) => {
+        let details: Record<string, any> | null = null;
+        if (entry.afterState) {
+          try {
+            details = JSON.parse(entry.afterState);
+          } catch {
+            details = null;
+          }
+        }
+        return {
+          id: entry.id,
+          action: entry.action,
+          status: entry.status,
+          errorMessage: entry.errorMessage,
+          actor: entry.user,
+          entityId: entry.entityId,
+          details,
+          createdAt: entry.createdAt,
+        };
+      }),
     };
   }
 }

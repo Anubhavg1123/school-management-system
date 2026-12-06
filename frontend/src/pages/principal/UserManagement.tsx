@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiClient as api } from '../../api/client';
 import { assignOperationalRole, suspendUserAccount, activateUserAccount } from '../../api/permission';
 import { Modal } from '../../components/ui/Modal';
@@ -18,6 +19,7 @@ import {
   Building2,
   Lock,
   Edit,
+  KeyRound,
 } from 'lucide-react';
 
 export const UserManagement: React.FC = () => {
@@ -134,7 +136,14 @@ export const UserManagement: React.FC = () => {
             Executive Governance, Role Assignments, Granular RBAC, and Account Security Controls
           </p>
         </div>
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/principal/password-recovery"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition-colors"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Password Recovery</span>
+          </Link>
           <input
             type="text"
             placeholder="Search name, username, email..."

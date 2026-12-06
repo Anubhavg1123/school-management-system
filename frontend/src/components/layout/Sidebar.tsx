@@ -28,6 +28,7 @@ import {
   AlertTriangle,
   CheckCircle,
   Sliders,
+  KeyRound,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { UserRoleEnum } from '../../types';
@@ -53,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           { label: 'Smart Campus Ops', path: '/principal/smart-campus', icon: <Building2 className="w-4 h-4 text-emerald-400" /> },
           { label: 'Approvals Command Center', path: '/principal/approvals', icon: <UserCheck className="w-4 h-4" /> },
           { label: 'User Directory & IAM', path: '/principal/users', icon: <Users className="w-4 h-4" /> },
+          { label: 'Password Recovery', path: '/principal/password-recovery', icon: <KeyRound className="w-4 h-4 text-amber-400" /> },
           { label: 'Student Roll Call', path: '/faculty/roll-call', icon: <UserCheck className="w-4 h-4" /> },
           { label: 'Fee Management', path: '/principal/fees', icon: <Wallet className="w-4 h-4" /> },
           { label: 'Academic Classes & Sections', path: '/office/academic', icon: <BookOpen className="w-4 h-4" /> },

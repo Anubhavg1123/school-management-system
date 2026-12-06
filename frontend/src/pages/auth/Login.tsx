@@ -81,14 +81,24 @@ export const Login: React.FC = () => {
               leftIcon={<Lock className="w-4 h-4" />}
             />
 
-            <div className="flex justify-end -mt-1">
+            <div className="flex items-center justify-between -mt-1 text-xs">
+              <Link
+                to="/reset-password?mode=code"
+                className="text-slate-500 hover:text-brand-700 hover:underline transition-colors"
+              >
+                Use recovery code
+              </Link>
               <Link
                 to="/forgot-password"
-                className="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline transition-colors"
+                className="font-semibold text-brand-600 hover:text-brand-700 hover:underline transition-colors"
               >
                 Forgot Password?
               </Link>
             </div>
+
+            <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+              Can&apos;t access your email? Contact your school administrator for a one-time 10-minute recovery code.
+            </p>
 
             <div className="pt-2">
               <Button

@@ -18,6 +18,7 @@ import { Profile } from './pages/profile/Profile';
 import { PrincipalDashboard } from './pages/principal/PrincipalDashboard';
 import { RegistrationApprovals } from './pages/principal/RegistrationApprovals';
 import { UserManagement } from './pages/principal/UserManagement';
+import { PasswordRecoveryCenter } from './pages/principal/PasswordRecoveryCenter';
 import { DepartmentManagement as AcademicStructurePage } from './pages/principal/DepartmentManagement';
 import { AuditLogs } from './pages/principal/AuditLogs';
 import { SystemSettings } from './pages/principal/SystemSettings';
@@ -240,6 +241,14 @@ export const App: React.FC = () => {
               element={
                 <RoleGate allowedRoles={[UserRoleEnum.SUPER_ADMIN]}>
                   <UserManagement />
+                </RoleGate>
+              }
+            />
+            <Route
+              path="principal/password-recovery"
+              element={
+                <RoleGate allowedRoles={[UserRoleEnum.SUPER_ADMIN]}>
+                  <PasswordRecoveryCenter />
                 </RoleGate>
               }
             />

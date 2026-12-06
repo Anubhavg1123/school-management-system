@@ -7,9 +7,14 @@ import {
   changePasswordSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  resetPasswordWithCodeSchema,
 } from '../controllers/auth.controller';
 import { validateRequest } from '../middleware/validate';
-import { authRateLimiter, passwordResetRateLimiter } from '../middleware/rateLimit';
+import {
+  authRateLimiter,
+  passwordResetRateLimiter,
+  recoveryCodeVerifyRateLimiter,
+} from '../middleware/rateLimit';
 import { requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -20,6 +25,12 @@ router.post('/login', authRateLimiter, validateRequest({ body: loginSchema }), A
 router.post('/refresh', authRateLimiter, validateRequest({ body: refreshTokenSchema }), AuthController.refresh);
 router.post('/forgot-password', passwordResetRateLimiter, validateRequest({ body: forgotPasswordSchema }), AuthController.forgotPassword);
 router.post('/reset-password', authRateLimiter, validateRequest({ body: resetPasswordSchema }), AuthController.resetPassword);
+router.post(
+  '/reset-password-code',
+  recoveryCodeVerifyRateLimiter,
+  validateRequest({ body: resetPasswordWithCodeSchema }),
+  AuthController.resetPasswordWithCode
+);
 
 import mfaRoutes from './mfa.routes';
 

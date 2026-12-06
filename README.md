@@ -72,6 +72,16 @@ Executes 21 test suites (235+ integration tests) with 100% pass rate.
 - **Password**: `Admin@SecurePassword2026!`
 - **Role**: `Principal / Super Administrator`
 
+## 🛡️ Password Recovery & Owner CLI Rescue
+- **Email Recovery (`/forgot-password` -> `/reset-password?token=...`)**: Single-use 20-minute email link sent via SMTP when configured (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`).
+- **Administrator-Assisted Recovery (`/principal/password-recovery`)**: When SMTP is unavailable or a user cannot access email, an authenticated `SUPER_ADMIN` can re-authenticate, generate a single-use 10-minute recovery code shown once, and let the verified account holder reset their password at `/reset-password?mode=code`.
+- **Owner-Operated `SUPER_ADMIN` Local Recovery CLI**: If the `SUPER_ADMIN` account itself is locked out, run locally with authorized `DATABASE_URL` MongoDB credentials (never exposed as an HTTP API):
+```bash
+cd backend
+npm run admin:recover
+```
+Interactively verifies the existing `SUPER_ADMIN` email and prompts (hidden input) for a strong replacement password while preserving roles, permissions, and revoking prior sessions.
+
 ---
 
 ## 🌐 Production Deployment

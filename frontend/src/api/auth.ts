@@ -1,6 +1,53 @@
 import { apiClient } from './client';
 import { ApiResponse, User } from '../types';
 
+export interface AdminRecoveryAccountInfo {
+  id: string;
+  email: string;
+  username?: string | null;
+  firstName: string;
+  lastName: string;
+  activeRole: string;
+  status: string;
+  isLocked: boolean;
+  lastLoginAt?: string | null;
+  eligibleForRecovery: boolean;
+  ineligibilityReason?: string | null;
+}
+
+export interface AdminRecoveryIssueResult {
+  targetUser: {
+    id: string;
+    email: string;
+    username?: string | null;
+    firstName: string;
+    lastName: string;
+    activeRole: string;
+    status: string;
+  };
+  recoveryCode: string;
+  expiresAt: string;
+  expiresInMinutes: number;
+  emailDeliveryConfigured: boolean;
+}
+
+export interface AdminRecoveryAuditEntry {
+  id: string;
+  action: string;
+  status: string;
+  errorMessage?: string | null;
+  actor?: {
+    id: string;
+    email: string;
+    firstName: string;
+    lastName: string;
+    activeRole: string;
+  } | null;
+  entityId?: string | null;
+  details?: Record<string, any> | null;
+  createdAt: string;
+}
+
 export const authApi = {
   login: async (credentials: { identifier: string; password: string; selectedRole?: string }) => {
     const res = await apiClient.post<ApiResponse<{ user: User; tokens: { accessToken: string; refreshToken: string } }>>(
@@ -48,6 +95,39 @@ export const authApi = {
 
   resetPassword: async (data: { token: string; newPassword: string; confirmPassword: string }) => {
     const res = await apiClient.post<ApiResponse<{ message: string }>>('/auth/reset-password', data);
+    return res.data;
+  },
+
+  resetPasswordWithCode: async (data: {
+    email: string;
+    code: string;
+    newPassword: string;
+    confirmPassword: string;
+  }) => {
+    const res = await apiClient.post<ApiResponse<{ message: string }>>('/auth/reset-password-code', data);
+    return res.data;
+  },
+
+  lookupAdminRecoveryAccount: async (email: string) => {
+    const res = await apiClient.post<ApiResponse<{ found: boolean; account: AdminRecoveryAccountInfo | null }>>(
+      '/admin/password-recovery/lookup',
+      { email }
+    );
+    return res.data;
+  },
+
+  issueAdminRecoveryCode: async (data: { targetEmail: string; adminPassword: string }) => {
+    const res = await apiClient.post<ApiResponse<AdminRecoveryIssueResult>>(
+      '/admin/password-recovery/issue',
+      data
+    );
+    return res.data;
+  },
+
+  getAdminRecoveryAudit: async () => {
+    const res = await apiClient.get<
+      ApiResponse<{ emailDeliveryConfigured: boolean; logs: AdminRecoveryAuditEntry[] }>
+    >('/admin/password-recovery/audit');
     return res.data;
   },
 };
